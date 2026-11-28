@@ -11,6 +11,21 @@ export type PlayerConnectionEvent = {
 const NAME = '([A-Za-z0-9_]{1,16})';
 /** 名前変更直後のプレイヤーに付与される `(formerly known as OldName)` の表記 */
 const FORMERLY = '(?: \\(formerly known as [A-Za-z0-9_]{1,16}\\))?';
+/**
+ * 26.3以降でシステムメッセージ (入退室メッセージ等) の先頭に付与される`System chat: `の表記
+ *
+ * 入退室以外のシステムメッセージ (進捗の達成や死亡メッセージ等) もプレイヤー名から始まる場合があるが，
+ * 入退室のパターンは行末までの一致を要求するため誤検知しない
+ */
+const SYSTEM_CHAT = '(?:System chat: )?';
+/**
+ * ログイン時のログでプレイヤー名の後に続く接続元の表記
+ *
+ * - `[/127.0.0.1:52596]` (IPv4)
+ * - `[/[0:0:0:0:0:0:0:1]:54215]` (IPv6のアドレスは`[]`で囲まれるため，1段階の入れ子を許容する)
+ * - `[<ip address withheld>]` (`log-ips=false`の場合)
+ */
+const ADDRESS = '\\[(?:[^\\[\\]]|\\[[^\\[\\]]*\\])*\\]';
 
 /**
  * ログ行の先頭に付与されるヘッダー部分
@@ -44,14 +59,20 @@ const CONNECTION_PATTERNS: {
   pattern: RegExp;
 }[] = [
   // 参加メッセージ (プラグイン等で変更されている場合がある)
-  { type: 'join', pattern: new RegExp(`^${NAME}${FORMERLY} joined the game$`) },
+  {
+    type: 'join',
+    pattern: new RegExp(`^${SYSTEM_CHAT}${NAME}${FORMERLY} joined the game$`),
+  },
   // ログイン時のサーバー内部ログ (参加メッセージが変更されていても出力される)
   {
     type: 'join',
-    pattern: new RegExp(`^${NAME} ?\\[[^\\]]*\\] logged in with entity id`),
+    pattern: new RegExp(`^${NAME} ?${ADDRESS} logged in with entity id`),
   },
   // 退出メッセージ
-  { type: 'leave', pattern: new RegExp(`^${NAME}${FORMERLY} left the game$`) },
+  {
+    type: 'leave',
+    pattern: new RegExp(`^${SYSTEM_CHAT}${NAME}${FORMERLY} left the game$`),
+  },
   // 切断時のサーバー内部ログ (キックやタイムアウトも含む)
   { type: 'leave', pattern: new RegExp(`^${NAME} lost connection`) },
 ];
