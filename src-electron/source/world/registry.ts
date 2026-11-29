@@ -3,7 +3,10 @@
  *
  * WorldHandler は追加コンテンツ（additionalContents）を読み込み，追加コンテンツはワールドの保存先を解決するために
  * 登録済みの WorldHandler を参照する。一覧を handler.ts に置くと両者が循環して import するため，
- * 一覧だけをこのモジュールに分ける（WorldHandler は型としてのみ参照し，実行時には import しない）
+ * 一覧だけをこのモジュールに分ける（WorldHandler は型としてのみ参照し，実行時には import しない）。
+ *
+ * 登録・削除は WorldHandler（handler.ts）の中からのみ行う（同じ名前・コンテナの重複の確認を通すため）。
+ * 他のモジュールは getWorldHandler で取得だけを行う
  */
 import type { WorldContainer, WorldName } from 'app/src-electron/schema/brands';
 import type { Failable } from 'app/src-electron/schema/error';

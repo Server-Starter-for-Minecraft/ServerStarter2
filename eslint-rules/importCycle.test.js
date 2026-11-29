@@ -1,5 +1,5 @@
 import { ESLint } from 'eslint';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
@@ -21,6 +21,13 @@ describe('バックエンドの循環 import の検査', () => {
   let dir = '';
 
   beforeAll(async () => {
+    // 前回のテストが中断して残ったフォルダを消す（残ると循環したファイルで lint が失敗するため）
+    const utilDir = join(ROOT, 'src-electron', 'util');
+    for (const name of await readdir(utilDir)) {
+      if (name.startsWith('lintCycleTest-')) {
+        await rm(join(utilDir, name), { recursive: true, force: true });
+      }
+    }
     const abs = await mkdtemp(
       join(ROOT, 'src-electron', 'util', 'lintCycleTest-')
     );

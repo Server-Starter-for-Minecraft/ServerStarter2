@@ -327,8 +327,8 @@ export class Path {
    *
    * @returns ファイルの内容（存在しない・読み込めない場合はエラー）
    */
-  readBuffer = exclusive(this._read);
-  private async _read(): Promise<Failable<Buffer>> {
+  readBuffer = exclusive(this._readBuffer);
+  private async _readBuffer(): Promise<Failable<Buffer>> {
     // ファイルが存在しない場合はエラー
     if (!(await this.exists()))
       return errorMessage.data.path.notFound({ type: 'file', path: this.path });
@@ -340,7 +340,7 @@ export class Path {
     validator: z.ZodType<T>,
     encoding?: BufferEncoding
   ): Promise<Failable<T>> {
-    const data = await this._read();
+    const data = await this._readBuffer();
     if (isError(data)) return data;
     return decodeJson(data, validator, encoding);
   }
@@ -349,7 +349,7 @@ export class Path {
   private async _readText(
     encoding?: BufferEncoding
   ): Promise<Failable<string>> {
-    const data = await this._read();
+    const data = await this._readBuffer();
     if (isError(data)) return data;
     return decodeText(data, encoding);
   }
@@ -764,6 +764,41 @@ if (import.meta.vitest) {
       await jsonFile.writeJson(sampleObj);
       const readObj = await jsonFile.readJson(ObjType);
       expect(readObj).toEqual(sampleObj);
+    });
+
+    test('存在しないファイルを読むとエラーになる', async () => {
+      const missing = workPath.child('missing', 'not-exists.txt');
+      expect(isError(await missing.readBuffer())).toBe(true);
+      expect(isError(await missing.readText())).toBe(true);
+    });
+
+    test('テキストの書き込みでは，保存先のフォルダも作られる', async () => {
+      const testdir = workPath.child('writeText');
+      await testdir.emptyDir();
+      const file = testdir.child('nested', 'deep', 'file.txt');
+      expect(isError(await file.writeText('content'))).toBe(false);
+      await expect(file.readText()).resolves.toBe('content');
+    });
+
+    test('保存先のフォルダを作れない場合はエラーになる', async () => {
+      const testdir = workPath.child('writeTextBlocked');
+      await testdir.emptyDir();
+      // 保存先のフォルダの位置にファイルがあるため，フォルダを作れない
+      const blocker = testdir.child('blocker');
+      assertOk(await blocker.writeText('file'));
+      expect(isError(await blocker.child('file.txt').writeText('x'))).toBe(
+        true
+      );
+    });
+
+    test('スキーマに合わない JSON を読むとエラーになる', async () => {
+      const testdir = workPath.child('jsonInvalid');
+      await testdir.emptyDir();
+      const file = testdir.child('target.json');
+      assertOk(await file.writeJson({ a: 'not a number' }));
+      expect(isError(await file.readJson(z.object({ a: z.number() })))).toBe(
+        true
+      );
     });
 
     test('iterDir', async () => {
