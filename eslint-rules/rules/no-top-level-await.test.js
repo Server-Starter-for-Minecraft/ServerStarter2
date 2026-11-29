@@ -43,6 +43,10 @@ ruleTester.run('no-top-level-await', rule, {
     // ブロック・条件の中でも，関数の外であればトップレベル
     { code: 'if (true) { await Promise.resolve(); }', errors },
     { code: '{ await Promise.resolve(); }', errors },
+    // 結果を捨てる・型を付ける・未使用の変数に入れる形でも，読み込み時に待つことは変わらない
+    { code: 'void (await Promise.resolve());', errors },
+    { code: 'export const v = (await Promise.resolve(1)) as number;', errors },
+    { code: 'const unused = await Promise.resolve(1);', errors },
     // in-source テストの else の側は本番で実行される
     {
       code: 'if (import.meta.vitest) {} else { await Promise.resolve(); }',
