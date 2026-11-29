@@ -70,6 +70,48 @@ describe('parsePlayerConnection', () => {
     });
   });
 
+  // 26.3以降はシステムメッセージ (入退室メッセージ等) の先頭に`System chat: `が付与される
+  describe.each(Object.entries(headers))(
+    '%s形式のログ (26.3以降の形式)',
+    (_, header) => {
+      const systemChat = `${header}System chat: `;
+
+      test('参加メッセージを参加として判定する', () => {
+        expect(
+          parsePlayerConnection(`${systemChat}Steve joined the game`)
+        ).toEqual({ type: 'join', name: 'Steve' });
+      });
+
+      test('退出メッセージを退出として判定する', () => {
+        expect(
+          parsePlayerConnection(`${systemChat}Steve left the game`)
+        ).toEqual({ type: 'leave', name: 'Steve' });
+      });
+
+      test.each([
+        ['進捗の達成', 'Steve has made the advancement [Stone Age]'],
+        ['死亡メッセージ', 'Steve was slain by Zombie'],
+        ['プレイヤー名で始まらない本文', '[Server] Steve joined the game'],
+      ])('入退室以外のシステムメッセージは判定しない (%s)', (_, body) => {
+        expect(parsePlayerConnection(`${systemChat}${body}`)).toBeUndefined();
+      });
+    }
+  );
+
+  test.each([
+    ['IPv6アドレス', '[/[0:0:0:0:0:0:0:1]:54215]'],
+    ['IPアドレスを記録しない設定', '[<ip address withheld>]'],
+  ])(
+    '接続元の表記によらずログイン時のログで参加を判定する (%s)',
+    (_, address) => {
+      expect(
+        parsePlayerConnection(
+          `${headers.vanilla}Steve${address} logged in with entity id 9 at (98.5, 87.0, 19.5)`
+        )
+      ).toEqual({ type: 'join', name: 'Steve' });
+    }
+  );
+
   test('名前を変更したプレイヤーは現在の名前で判定する', () => {
     expect(
       parsePlayerConnection(
@@ -172,6 +214,28 @@ describe('OnlinePlayersTracker', () => {
     tracker.push(
       `${headers.vanilla}Steve lost connection: Disconnected\n` +
         `${headers.vanilla}Steve left the game\n`
+    );
+
+    expect(notified).toEqual([['Steve'], []]);
+  });
+
+  test('26.3のサーバーにIPv6で接続したプレイヤーの入退室を反映する', () => {
+    const { tracker, notified } = setup();
+
+    // 26.3のVanillaサーバーに`localhost`で接続した際に実際に出力されたログ
+    tracker.push(
+      [
+        '[01:34:41] [Server thread/INFO]: Steve[/[0:0:0:0:0:0:0:1]:54215] logged in with entity id 9 at (98.5, 87.0, 19.5)',
+        '[01:34:41] [Server thread/INFO]: System chat: Steve joined the game',
+        '',
+      ].join('\r\n')
+    );
+    tracker.push(
+      [
+        '[01:35:09] [Server thread/INFO]: Steve lost connection: Disconnected',
+        '[01:35:09] [Server thread/INFO]: System chat: Steve left the game',
+        '',
+      ].join('\r\n')
     );
 
     expect(notified).toEqual([['Steve'], []]);
