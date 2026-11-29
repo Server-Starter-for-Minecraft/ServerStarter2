@@ -170,6 +170,10 @@ async function archiveLog(...logPaths: Path[]) {
   const existences = await Promise.all(logPaths.map(async (p) => p.exists()));
   if (logPaths.length > 0 && existences.every((exists) => exists)) {
     const lastUpdateTime = await logPaths[0].lastUpdateTime();
+    if (isError(lastUpdateTime)) {
+      rootLogger.logger.archive().warn(lastUpdateTime);
+      return;
+    }
     const [newlogName, archivePath] = await getNextArchivePath(lastUpdateTime);
     // アーカイブ時に利用する名前に変更
     const newPaths = await Promise.all(
@@ -221,6 +225,11 @@ async function archiveLog(...logPaths: Path[]) {
     // アーカイブと，名前の変更・圧縮に失敗して残ったログ（前回までの退避ファイルを含む）は保存期間で削除する
     if (!name.endsWith(ARCHIVE_EXT) && !name.endsWith('.log')) continue;
     const updateDate = await path.lastUpdateTime();
+    // 更新日時を取得できないファイルは，次回の起動時に再度判定する
+    if (isError(updateDate)) {
+      rootLogger.logger.archive().warn(updateDate);
+      continue;
+    }
     if (updateDate.isBefore(thresholdDate)) expired.push(path);
   }
   await removeLogFiles(expired);

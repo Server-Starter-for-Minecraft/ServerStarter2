@@ -1,0 +1,102 @@
+import { createRuleTester } from '../utils/ruleTester.js';
+import rule from './no-unconverted-external-call.js';
+
+const ruleTester = createRuleTester();
+
+/** テストのコード（fixtures/file.ts）で宣言した，Failable へ変換する関数 */
+const CONVERTER_PRELUDE = `
+import { readFile } from 'fs/promises';
+import { join } from 'path';
+import { z } from 'zod';
+declare function safeExec<T>(f: () => T): T;
+declare function safeExecAsync<T>(f: () => Promise<T>): Promise<T>;
+`;
+const options = [
+  {
+    converters: [
+      { name: 'safeExec', declarationFile: /file.ts$/, async: false },
+      { name: 'safeExecAsync', declarationFile: /file.ts$/, async: true },
+    ],
+    safeApis: [
+      {
+        declarationFile: /\/@types\/node\/path\.d\.ts$/,
+        reason: 'パスの文字列の操作のみ',
+      },
+      {
+        declarationFile: /\/node_modules\/zod\//,
+        names: ['string'],
+        reason: 'スキーマの定義のみ',
+      },
+    ],
+  },
+];
+const errors = [{ messageId: 'unconverted' }];
+
+ruleTester.run('no-unconverted-external-call', rule, {
+  valid: [
+    // 変換用の関数に直接渡した関数の中では呼べる
+    {
+      code: `${CONVERTER_PRELUDE} export const f = async () => safeExecAsync(async () => readFile('a'));`,
+      options,
+    },
+    {
+      code: `${CONVERTER_PRELUDE} export const f = () => safeExec(() => readFile('a'));`,
+      options,
+    },
+    // 例外を投げない関数として登録したもの（宣言元のファイルのすべて・名前で指定）
+    { code: `${CONVERTER_PRELUDE} export const p = join('a', 'b');`, options },
+    { code: `${CONVERTER_PRELUDE} export const s = z.string();`, options },
+    // 自作の関数・TypeScript の標準ライブラリは対象外
+    {
+      code: `${CONVERTER_PRELUDE} const read = (p: string) => p; export const v = read('a');`,
+      options,
+    },
+    {
+      code: `${CONVERTER_PRELUDE} export const v = [1].map((x) => x);`,
+      options,
+    },
+    // in-source テストの中は対象外
+    {
+      code: `${CONVERTER_PRELUDE} if (import.meta.vitest) { void readFile('a'); }`,
+      options,
+    },
+  ],
+  invalid: [
+    // 変換せずに呼ぶ
+    {
+      code: `${CONVERTER_PRELUDE} export const f = async () => readFile('a');`,
+      options,
+      errors,
+    },
+    // 名前で登録した関数以外は対象（同じ宣言元のファイルでも）
+    {
+      code: `${CONVERTER_PRELUDE} export const n = z.number();`,
+      options,
+      errors,
+    },
+    // 変換用の関数に渡した関数の中で作った関数は，後で変換の外で呼ばれうる
+    {
+      code: `${CONVERTER_PRELUDE} export const f = async () => safeExecAsync(async () => () => readFile('a'));`,
+      options,
+      errors,
+    },
+    // Promise の executor の中など，変換用の関数に直接渡していない関数の中
+    {
+      code: `${CONVERTER_PRELUDE} export const f = async () => safeExecAsync(async () => new Promise((resolve) => resolve(readFile('a'))));`,
+      options,
+      errors,
+    },
+    // new による呼び出しも対象
+    {
+      code: `${CONVERTER_PRELUDE} import { Writable } from 'stream'; export const w = new Writable();`,
+      options,
+      errors,
+    },
+    // in-source テストの else の側は本番で実行される
+    {
+      code: `${CONVERTER_PRELUDE} if (import.meta.vitest) {} else { void readFile('a'); }`,
+      options,
+      errors,
+    },
+  ],
+});

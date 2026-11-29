@@ -2,7 +2,7 @@ import { Writable } from 'stream';
 import { c, x } from 'tar';
 import { Failable } from '../../../schema/error';
 import { fromRuntimeError, isError } from '../../error/error';
-import { safeExecAsync } from '../../error/failable';
+import { safeExec, safeExecAsync } from '../../error/failable';
 import { BytesData } from '../bytesData';
 import { Path } from '../path';
 
@@ -22,7 +22,8 @@ export async function createTar(
   const inner = await directoryPath.iter();
   if (isError(inner)) return inner;
 
-  const result = await new Promise<Failable<undefined>>((resolve) => {
+  // tar の c は，対象のファイルを読めない場合などに同期的に例外を投げるため，Failable に変換する
+  const tarStream = safeExec(() =>
     c(
       {
         gzip,
@@ -32,6 +33,11 @@ export async function createTar(
       },
       inner.map((x) => x.basename())
     )
+  );
+  if (isError(tarStream)) return tarStream;
+  // 書き込み中の失敗は error イベントで通知される
+  const result = await new Promise<Failable<undefined>>((resolve) => {
+    tarStream
       .pipe(bufferStream)
       .on('finish', () => resolve(undefined))
       .on('error', (e) => resolve(fromRuntimeError(e)));

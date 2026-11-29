@@ -37,13 +37,8 @@ export async function openFolder(
     });
   }
 
-  const mkdirResult = await safeExecAsync(async () => dirpath.mkdir(true));
-  if (isError(mkdirResult)) {
-    return errorMessage.data.path.creationFailed({
-      type: 'directory',
-      path: path,
-    });
-  }
+  const mkdirResult = await dirpath.mkdir(true);
+  if (isError(mkdirResult)) return mkdirResult;
 
   const electron = requireElectron('shell.openPath');
   if (isError(electron)) return electron;

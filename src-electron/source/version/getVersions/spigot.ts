@@ -29,7 +29,9 @@ export class SpigotVersionLoader extends VersionListLoader<'spigot'> {
 
     const ids: string[] = [];
 
-    load(await pageBytes.text())('body > pre > a').each((_, elem) => {
+    const html = await pageBytes.text();
+    if (isError(html)) return html;
+    load(html)('body > pre > a').each((_, elem) => {
       const href = elem.attribs['href'];
       const match = href.match(/^(\d+\.\d+(?:\.\d+)?)\.json$/);
       if (match) {

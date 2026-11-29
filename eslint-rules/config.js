@@ -312,10 +312,11 @@ function declarationFilePattern(files) {
  * @property {string} name 関数の名前
  * @property {string[]} files 関数を定義しているファイル（リポジトリのルートからのパス）
  * @property {boolean} async 非同期の関数（Promise の reject）を Failable に変換できるか
+ * @property {string} [reason] 実装で例外を扱う理由（省略時は「例外を Failable へ変換する最下層の関数」）
  */
 
 /**
- * 例外を Failable へ変換する関数（`serverstarter/no-exception`・`no-unsafe-throwing-call` で使う）
+ * 例外を Failable へ変換する関数（`serverstarter/no-exception`・`no-unsafe-throwing-call`・`no-unconverted-external-call` で使う）
  *
  * 例外を投げる・捕まえる処理は，原則としてこの一覧の関数の中だけで行う。
  * 外部ライブラリなどの例外は，ここにある `safeExec` / `safeExecAsync` に渡して Failable に変換する。
@@ -340,6 +341,13 @@ const EXCEPTION_CONVERTER_DEFINITIONS = [
     name: 'failabilify',
     files: ['src-electron/util/error/failable.ts'],
     async: true,
+  },
+  {
+    name: 'retryOnBusy',
+    files: ['src-electron/util/binary/path.ts'],
+    async: true,
+    reason:
+      '一時的なファイルロックかどうかを例外のエラーコードで判定して再試行するため（safeExecAsync ではエラーコードが失われる）',
   },
 ];
 
@@ -367,13 +375,22 @@ export const EXCEPTION_CONVERTERS = EXCEPTION_CONVERTER_DEFINITIONS.map(
 export const EXCEPTION_ALLOWED_FUNCTIONS = [
   ...[
     ...new Set(EXCEPTION_CONVERTER_DEFINITIONS.flatMap(({ files }) => files)),
-  ].map((file) => ({
-    file,
-    functions: EXCEPTION_CONVERTER_DEFINITIONS.filter(({ files }) =>
+  ].map((file) => {
+    const definitions = EXCEPTION_CONVERTER_DEFINITIONS.filter(({ files }) =>
       files.includes(file)
-    ).map(({ name }) => name),
-    reason: '例外を Failable へ変換する最下層の関数',
-  })),
+    );
+    return {
+      file,
+      functions: definitions.map(({ name }) => name),
+      reason: [
+        ...new Set(
+          definitions.map(
+            ({ reason }) => reason ?? '例外を Failable へ変換する最下層の関数'
+          )
+        ),
+      ].join('。'),
+    };
+  }),
   {
     file: 'src-public/scripts/promise/runDetached.ts',
     functions: ['runDetached'],
@@ -421,12 +438,6 @@ export const EXCEPTION_ALLOWED_FUNCTIONS = [
     functions: ['parse'],
     reason:
       'zod の parse と同じく失敗時に例外を投げる版（本番のコードでは THROWING_APIS により safeParse の利用を強制する）',
-  },
-  {
-    file: 'src-electron/util/binary/path.ts',
-    functions: ['retryOnBusy'],
-    reason:
-      '一時的なファイルロックかどうかを例外のエラーコードで判定して再試行するため（safeExecAsync ではエラーコードが失われる）',
   },
 ];
 
@@ -515,6 +526,133 @@ export const THROWING_CALL_EXCEPTIONS = [
     functions: ['runWithElectronNode'],
     reason:
       'ビルド用の CLI のランチャーは，自身のファイルの位置（import.meta.url）から作る固定の URL のみを扱う（失敗しない）',
+  },
+];
+
+/**
+ * 例外を投げない外部モジュールの関数（`serverstarter/no-unconverted-external-call` の除外）
+ *
+ * util など外部モジュールを直接扱うファイルでは，外部モジュール（`node_modules` に型定義があるもの）の関数を
+ * safeExec / safeExecAsync の外で呼ぶことを禁止している。その対象から，例外を投げない関数を除く。
+ * 宣言元のファイル（型定義）と関数の名前で指定する（`names` を省略した場合は宣言元のファイルのすべての関数）。
+ * 失敗を例外ではなくイベント・コールバック・戻り値で通知する関数も含める。
+ * 追加する場合は，例外を投げない理由を `reason` に必ず書く
+ *
+ * @type {import('./rules/no-unconverted-external-call.js').SafeExternalApi[]}
+ */
+export const SAFE_EXTERNAL_APIS = [
+  {
+    declarationFile: /\/node_modules\/zod\//,
+    reason:
+      'スキーマの定義は例外を投げない（例外を投げる parse は THROWING_APIS で safeParse の利用を強制している）',
+  },
+  {
+    declarationFile: /\/node_modules\/dayjs\//,
+    reason:
+      '日時の生成・計算・整形は例外を投げない（不正な日時は Invalid Date になる）',
+  },
+  {
+    declarationFile: /\/@types\/node\/path\.d\.ts$/,
+    reason: 'パスの文字列の操作のみで，ファイルにはアクセスしない',
+  },
+  {
+    declarationFile: /\/@types\/node\/buffer(\.buffer)?\.d\.ts$/,
+    names: ['from', 'concat', 'toString'],
+    reason: '型で保証された引数（文字列・バイト列）の変換のみを行う',
+  },
+  {
+    declarationFile:
+      /\/@types\/node\/(events|stream|net|child_process)\.d\.ts$/,
+    names: [
+      'on',
+      'once',
+      'off',
+      'setEncoding',
+      'unref',
+      'pipe',
+      'write',
+      'callback',
+      'close',
+      'Writable',
+    ],
+    reason:
+      'イベントの登録・ストリームの操作で，失敗は error イベントで通知される',
+  },
+  {
+    declarationFile: /\/node_modules\/minipass\//,
+    names: ['pipe', 'on'],
+    reason: 'tar のストリームの操作で，失敗は error イベントで通知される',
+  },
+  {
+    declarationFile: /\/@types\/node\/child_process\.d\.ts$/,
+    names: ['spawn', 'exec'],
+    reason:
+      '起動の失敗（実行ファイルが無いなど）は error イベント・コールバックで通知される（同期的に投げるのは引数の型が不正な場合のみで，型で保証している）',
+  },
+  {
+    declarationFile: /\/@types\/node\/net\.d\.ts$/,
+    names: ['createServer'],
+    reason: 'サーバーの作成のみで，待ち受けの失敗は error イベントで通知される',
+  },
+  {
+    declarationFile: /\/@types\/node\/timers\.d\.ts$/,
+    names: ['setTimeout'],
+    reason: 'タイマーの登録は例外を投げない',
+  },
+  {
+    declarationFile: /\/@types\/node\/util\.d\.ts$/,
+    names: ['promisify'],
+    reason: '関数を Promise を返す形に包むのみ',
+  },
+  {
+    declarationFile: /\/@types\/node\/fs\.d\.ts$/,
+    names: ['isDirectory', 'isFile'],
+    reason: '取得済みのファイルの情報（Stats）の判定のみ',
+  },
+  {
+    declarationFile: /\/@types\/fs-extra\//,
+    names: ['pathExists'],
+    reason: '存在の確認は失敗しても false を返し，例外を投げない',
+  },
+];
+
+/**
+ * 外部モジュールの関数を Failable へ変換せずに呼んでよい範囲（`serverstarter/no-unconverted-external-call` の例外）
+ *
+ * 入力が固定であるなど，実行時に例外を投げないことが明らかな呼び出しに限る。
+ * 追加する場合は，例外を投げない理由を `reason` に必ず書く
+ *
+ * @type {ScopedException[]}
+ */
+export const UNCONVERTED_EXTERNAL_CALL_EXCEPTIONS = [
+  {
+    file: 'src-electron/util/electron/runtime.ts',
+    functions: ['loadElectron'],
+    reason:
+      '起動時に一度だけ Electron の API を読み込む。Electron のメインプロセスで読み込めない場合はアプリが動作できないため，例外で起動を中止する',
+  },
+  {
+    file: 'src-electron/util/binary/bytesData.ts',
+    functions: ['hash'],
+    reason:
+      'ハッシュのアルゴリズムは型で sha1 / sha256 / md5 に限定しており，例外を投げない',
+  },
+  {
+    file: 'src-electron/util/binary/archive/zipFile.ts',
+    functions: ['decodeFileName'],
+    reason:
+      'JSZip が読み込みの中で呼ぶコールバックであり，例外は JSZip.loadAsync の reject となって safeExecAsync で変換される',
+  },
+  {
+    file: 'src-electron/util/versioning/versionedSchema.ts',
+    functions: ['migrate'],
+    reason:
+      '設定ファイル（JSON）から読み込んだ値のみを複製するため，structuredClone が複製できない値（関数など）を含まない',
+  },
+  {
+    file: 'src-electron/util/random/random.ts',
+    functions: ['randomInt'],
+    reason: '呼び出し元は定数の範囲（最小値 < 最大値）のみを渡す',
   },
 ];
 
@@ -1064,6 +1202,10 @@ export const LINT_EXCEPTIONS = [
   {
     rules: ['serverstarter/no-unsafe-throwing-call'],
     exceptions: THROWING_CALL_EXCEPTIONS,
+  },
+  {
+    rules: ['serverstarter/no-unconverted-external-call'],
+    exceptions: UNCONVERTED_EXTERNAL_CALL_EXCEPTIONS,
   },
   {
     rules: ['serverstarter/no-restricted-syntax'],

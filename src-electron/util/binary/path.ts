@@ -165,13 +165,16 @@ export class Path {
 
   /** ファイルの最終更新時刻を取得 */
   lastUpdateTime = exclusive(this._lastUpdateTime);
-  private async _lastUpdateTime(): Promise<Dayjs> {
-    return dayjs((await fs.stat(this.path)).mtimeMs);
+  private async _lastUpdateTime(): Promise<Failable<Dayjs>> {
+    const stat = await this._stat();
+    if (isError(stat)) return stat;
+    return dayjs(stat.mtimeMs);
   }
 
   rename = exclusive(this._rename);
   private async _rename(newpath: Path): Promise<Failable<void>> {
-    await newpath.parent().mkdir(true);
+    const made = await newpath.parent().mkdir(true);
+    if (isError(made)) return made;
     const isDir = await this._isDirectory();
     if (isError(isDir)) return isDir;
 
@@ -186,15 +189,44 @@ export class Path {
     }
   }
 
+  /**
+   * ディレクトリを作成する（既にある場合は何もしない）
+   *
+   * @param recursive 親のディレクトリも作成するか
+   * @returns 作成できなかった場合（同名のファイルがある・権限がないなど）はエラー
+   */
   mkdir = exclusive(this._mkdir);
-  private async _mkdir(recursive = true) {
-    if (!(await this.exists())) await fs.mkdir(this._path, { recursive });
+  private async _mkdir(recursive = true): Promise<Failable<void>> {
+    if (await this.exists()) return;
+    const made = await safeExecAsync(async () =>
+      fs.mkdir(this._path, { recursive })
+    );
+    if (isError(made)) {
+      return errorMessage.data.path.creationFailed({
+        type: 'directory',
+        path: this.path,
+      });
+    }
   }
 
-  /** ディレクトリが無かったら作成する */
+  /**
+   * ディレクトリが無かったら作成する
+   *
+   * @returns 作成できなかった場合はエラー
+   */
   ensureDir = exclusive(this._ensureDir);
-  private async _ensureDir(options?: { mode?: number }) {
-    await fs.ensureDir(this._path, options);
+  private async _ensureDir(options?: {
+    mode?: number;
+  }): Promise<Failable<void>> {
+    const ensured = await safeExecAsync(async () =>
+      fs.ensureDir(this._path, options)
+    );
+    if (isError(ensured)) {
+      return errorMessage.data.path.creationFailed({
+        type: 'directory',
+        path: this.path,
+      });
+    }
   }
 
   /**
@@ -202,10 +234,18 @@ export class Path {
    *
    * ディレクトリが空でなければ、ディレクトリの内容を削除する。
    * ディレクトリが存在しない場合は作成する。ディレクトリ自体は削除されない。
+   *
+   * @returns 内容を削除できなかった・作成できなかった場合はエラー
    */
   emptyDir = exclusive(this._emptyDir);
-  private async _emptyDir() {
-    await fs.emptyDir(this._path);
+  private async _emptyDir(): Promise<Failable<void>> {
+    const emptied = await safeExecAsync(async () => fs.emptyDir(this._path));
+    if (isError(emptied)) {
+      return errorMessage.data.path.deletionFailed({
+        type: 'directory',
+        path: this.path,
+      });
+    }
   }
 
   /**
@@ -222,7 +262,8 @@ export class Path {
    */
   mklink = exclusive(this._mklink);
   private async _mklink(target: Path): Promise<Failable<void>> {
-    await this.parent().mkdir();
+    const made = await this.parent().mkdir();
+    if (isError(made)) return made;
     const removed = await this._remove();
     if (isError(removed)) return removed;
     const isDirectory = await target._isDirectory();
@@ -240,31 +281,12 @@ export class Path {
     }
   }
 
-  /**
-   * 保存先のフォルダ（親のフォルダ）を作る
-   *
-   * 作れない場合（同名のファイルがある・権限がないなど）も，例外ではなくエラーとして返す
-   * （mkdir は失敗時に例外を投げるため，fs の呼び出しを直接 Failable に変換する。既にある場合は何もしない）
-   */
-  private async makeParentDir(): Promise<Failable<void>> {
-    const parent = this.parent();
-    const made = await safeExecAsync(async () =>
-      fs.mkdir(parent._path, { recursive: true })
-    );
-    if (isError(made)) {
-      return errorMessage.data.path.creationFailed({
-        type: 'directory',
-        path: parent.path,
-      });
-    }
-  }
-
   write = exclusive(this._write);
   private async _write(
     content: BytesData,
     encoding?: BufferEncoding
   ): Promise<Failable<void>> {
-    const made = await this.makeParentDir();
+    const made = await this.parent().mkdir();
     if (isError(made)) return made;
     return content.write(this._path, undefined, encoding);
   }
@@ -280,7 +302,7 @@ export class Path {
     encoding: BufferEncoding = 'utf8'
   ): Promise<Failable<void>> {
     // BytesData を経由せずに書き込む（Path が BytesData に依存すると，BytesData → ロガー → Path と循環するため）
-    const made = await this.makeParentDir();
+    const made = await this.parent().mkdir();
     if (isError(made)) return made;
     const written = await safeExecAsync(async () =>
       fs.promises.writeFile(this._path, content, { encoding })
@@ -306,8 +328,9 @@ export class Path {
   private async _appendText(
     content: string,
     encoding: BufferEncoding = 'utf8'
-  ) {
-    await this.parent().mkdir();
+  ): Promise<Failable<void>> {
+    const made = await this.parent().mkdir();
+    if (isError(made)) return made;
     const appended = await safeExecAsync(async () =>
       fs.appendFile(this._path, content, { encoding })
     );
@@ -358,9 +381,15 @@ export class Path {
     const isDir = await this._isDirectory();
     if (isError(isDir)) return isDir;
 
-    if ((await this.exists()) && isDir)
-      return (await fs.readdir(this._path)).map((p) => this.child(p));
-    return [];
+    if (!((await this.exists()) && isDir)) return [];
+    const names = await safeExecAsync(async () => fs.readdir(this._path));
+    if (isError(names)) {
+      return errorMessage.data.path.loadingFailed({
+        type: 'directory',
+        path: this.path,
+      });
+    }
+    return names.map((p) => this.child(p));
   }
 
   /**
@@ -390,9 +419,10 @@ export class Path {
   }
 
   copyTo = exclusive(this._copyTo);
-  private async _copyTo(target: Path) {
+  private async _copyTo(target: Path): Promise<Failable<void>> {
     if (!(await this.exists())) return;
-    await target.parent().mkdir(true);
+    const made = await target.parent().mkdir(true);
+    if (isError(made)) return made;
     const removed = await target.remove();
     if (isError(removed)) return removed;
     const copied = await retryOnBusy(async () =>
@@ -414,7 +444,8 @@ export class Path {
     options?: fs.MoveOptions
   ): Promise<Failable<void>> {
     if (!(await this.exists())) return;
-    await target.parent().mkdir(true);
+    const made = await target.parent().mkdir(true);
+    if (isError(made)) return made;
     const isSuccessRemove = await target._remove();
     if (isError(isSuccessRemove)) return isSuccessRemove;
 
@@ -427,7 +458,8 @@ export class Path {
       if (isError(isDir)) return isDir;
 
       if (isDir) {
-        await target.mkdir(true);
+        const madeDir = await target.mkdir(true);
+        if (isError(madeDir)) return madeDir;
         const allPaths = await path.iter();
         if (isError(allPaths)) return allPaths;
 
@@ -458,8 +490,20 @@ export class Path {
     return this._remove();
   }
 
-  async changePermission(premission: number) {
-    await changePermissionsRecursively(this._path, premission);
+  /**
+   * ファイル・ディレクトリ（中身を含む）の権限を変更する
+   *
+   * @param premission 設定する権限（`0o755` など）
+   * @returns 変更できなかった場合はエラー
+   */
+  async changePermission(premission: number): Promise<Failable<void>> {
+    const changed = await changePermissionsRecursively(this._path, premission);
+    if (isError(changed)) {
+      return errorMessage.data.path.creationFailed({
+        type: 'file',
+        path: this.path,
+      });
+    }
   }
 
   test = exclusive(this._test);
@@ -469,17 +513,31 @@ export class Path {
   }
 }
 
-/** 再帰的にファイルの権限を書き換える */
-async function changePermissionsRecursively(basePath: string, mode: number) {
-  if (await fs.pathExists(basePath)) {
-    await fs.chmod(basePath, mode);
-    if ((await fs.lstat(basePath)).isDirectory()) {
-      const files = await fs.readdir(basePath);
-      for (const file of files) {
-        const filePath = join(basePath, file);
-        await changePermissionsRecursively(filePath, mode);
-      }
-    }
+/**
+ * 再帰的にファイルの権限を書き換える
+ *
+ * @param basePath 対象のファイル・ディレクトリ
+ * @param mode 設定する権限
+ * @returns 1つでも書き換えられなかった場合はエラー
+ */
+async function changePermissionsRecursively(
+  basePath: string,
+  mode: number
+): Promise<Failable<void>> {
+  if (!(await fs.pathExists(basePath))) return;
+  const changed = await safeExecAsync(async () => fs.chmod(basePath, mode));
+  if (isError(changed)) return changed;
+  const stat = await safeExecAsync(async () => fs.lstat(basePath));
+  if (isError(stat)) return stat;
+  if (!stat.isDirectory()) return;
+  const files = await safeExecAsync(async () => fs.readdir(basePath));
+  if (isError(files)) return files;
+  for (const file of files) {
+    const result = await changePermissionsRecursively(
+      join(basePath, file),
+      mode
+    );
+    if (isError(result)) return result;
   }
 }
 
@@ -789,6 +847,23 @@ if (import.meta.vitest) {
       expect(isError(await blocker.child('file.txt').writeText('x'))).toBe(
         true
       );
+    });
+
+    test('フォルダの操作に失敗した場合は，例外ではなくエラーを返す', async () => {
+      const testdir = workPath.child('dirOperationFailed');
+      await testdir.emptyDir();
+      // フォルダを作る位置の親がファイルのため，いずれの操作も失敗する
+      const blocker = testdir.child('blocker');
+      assertOk(await blocker.writeText('file'));
+      const inner = blocker.child('inner');
+      expect(isError(await inner.mkdir())).toBe(true);
+      expect(isError(await inner.ensureDir())).toBe(true);
+      expect(isError(await inner.emptyDir())).toBe(true);
+    });
+
+    test('存在しないパスの更新日時はエラーになる', async () => {
+      const missing = workPath.child('missing', 'no-such-file');
+      expect(isError(await missing.lastUpdateTime())).toBe(true);
     });
 
     test('スキーマに合わない JSON を読むとエラーになる', async () => {

@@ -31,7 +31,10 @@ const GLOBAL_IP_SOURCES: {
   // https://ipv4.icanhazip.com から取得
   {
     url: 'https://ipv4.icanhazip.com',
-    parse: async (data) => (await data.text()).trim(),
+    parse: async (data) => {
+      const text = await data.text();
+      return isError(text) ? text : text.trim();
+    },
   },
   // https://ipinfo.io/json から取得
   {
@@ -44,7 +47,10 @@ const GLOBAL_IP_SOURCES: {
   // https://api.ipify.org から取得
   {
     url: 'https://api.ipify.org',
-    parse: async (data) => (await data.text()).trim(),
+    parse: async (data) => {
+      const text = await data.text();
+      return isError(text) ? text : text.trim();
+    },
   },
 ];
 

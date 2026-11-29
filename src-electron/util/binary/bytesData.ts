@@ -9,7 +9,7 @@ import { errorMessage } from '../error/construct';
 import { Failable, safeExecAsync } from '../error/failable';
 import { utilLoggers } from '../utilLogger';
 import { asBrand } from '../zod/brand';
-import { decodeJson } from './decode';
+import { decodeJson, decodeText } from './decode';
 import { Path } from './path';
 
 const loggers = () => utilLoggers().BytesData;
@@ -20,7 +20,10 @@ const loggers = () => utilLoggers().BytesData;
  * テスト環境などElectron外で実行される場合は標準のfetchを使用する
  */
 const fetchURL = async (url: string, init?: RequestInit) =>
-  electron ? electron.net.fetch(url, init) : fetch(url, init);
+  // 通信の失敗（例外）は Failable に変換する
+  safeExecAsync(async () =>
+    electron ? electron.net.fetch(url, init) : fetch(url, init)
+  );
 
 export type Hash = {
   type: 'sha1' | 'md5' | 'sha256';
@@ -43,8 +46,7 @@ export class BytesData {
     const logger = loggers().fromURL({ url, hash });
     logger.trace('start');
 
-    // 通信の失敗（例外）は Failable に変換する
-    const res = await safeExecAsync(async () => fetchURL(url, { headers }));
+    const res = await fetchURL(url, { headers });
     if (isError(res)) {
       logger.error(res);
       return res;
@@ -198,8 +200,10 @@ export class BytesData {
     }
 
     // 取得したデータをローカルに保存する（保存できなくても取得したデータは使えるため，失敗はログに残すのみとする）
-    await path.parent().mkdir(true);
-    const written = await data.write(path.path, executable);
+    const made = await path.parent().mkdir(true);
+    const written = isError(made)
+      ? made
+      : await data.write(path.path, executable);
     if (isError(written))
       loggers().fromPathOrUrl({ path: path.path }).warn(written);
     return data;
@@ -217,8 +221,10 @@ export class BytesData {
     const data = await BytesData.fromURL(url, remoteHash, headers);
     if (isValid(data)) {
       // 取得したデータをローカルに保存する（保存できなくても取得したデータは使えるため，失敗はログに残すのみとする）
-      await path.parent().mkdir(true);
-      const written = await data.write(path.path, executable);
+      const made = await path.parent().mkdir(true);
+      const written = isError(made)
+        ? made
+        : await data.write(path.path, executable);
       if (isError(written)) {
         loggers().fromUrlOrPath({ path: path.path }).warn(written);
       }
@@ -268,11 +274,14 @@ export class BytesData {
     return sha1.digest('hex');
   }
 
-  async text(encoding = 'utf-8'): Promise<string> {
-    return new Promise((resolve) => {
-      const text = new TextDecoder(encoding).decode(this.data);
-      resolve(text);
-    });
+  /**
+   * バイト列を文字列に変換する
+   *
+   * @param encoding 文字コード（TextDecoder の指定に従う。既定は utf-8）
+   * @returns 変換した文字列（対応していない文字コードの場合はエラー）
+   */
+  async text(encoding = 'utf-8'): Promise<Failable<string>> {
+    return decodeText(this.data, encoding);
   }
 
   /** Zod型定義によってパースしたJSONオブジェクトを返す */
@@ -393,6 +402,12 @@ if (import.meta.vitest) {
       expect(isError(data5)).toBe(true);
       const data6 = await BytesData.fromURL(server.url('/not-found'));
       expect(isError(data6)).toBe(true);
+    });
+
+    test('対応していない文字コードで文字列にすると，例外ではなくエラーを返す', async () => {
+      const data = await BytesData.fromText('test');
+      assertOk(data);
+      expect(isError(await data.text('not-an-encoding'))).toBe(true);
     });
 
     test('fromPathOrUrl', async () => {

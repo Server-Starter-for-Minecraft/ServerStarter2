@@ -52,9 +52,13 @@ class ZipHandler {
             innerPath,
           });
         } else {
-          dat = await BytesData.fromBuffer(
-            Buffer.from(await v.async('arraybuffer'))
+          // 壊れた項目は展開に失敗する（reject）ため，Failable に変換する
+          const buffer = await safeExecAsync(async () =>
+            v.async('arraybuffer')
           );
+          dat = isError(buffer)
+            ? buffer
+            : await BytesData.fromBuffer(Buffer.from(buffer));
         }
         return dat;
       };
@@ -136,11 +140,11 @@ export class ZipFile {
       });
     const results = await asyncMap(ents, async ([k, v]) => {
       if (v.isDir) {
-        // Path.mkdir は失敗時に例外を投げるため，Result 型へ変換する（os/shell.ts の openFolder と同じ扱い）
         const dirPath = path.child(k);
-        const made = await safeExecAsync(async () => dirPath.mkdir());
+        const made = await dirPath.mkdir();
+        if (isError(made)) return made;
         // 同名の通常ファイルがあると mkdir は何もせずに終わるため，フォルダになったことも確認する
-        if (isError(made) || (await dirPath.isDirectory()) !== true)
+        if ((await dirPath.isDirectory()) !== true)
           return errorMessage.data.path.creationFailed({
             type: 'directory',
             path: dirPath.path,

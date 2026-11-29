@@ -246,7 +246,8 @@ async function _extractFilesFromManifest(
   manifest: ManifestContent,
   progress?: GroupProgressor
 ): Promise<Failable<void>> {
-  await installPath.emptyDir();
+  const emptied = await installPath.emptyDir();
+  if (isError(emptied)) return emptied;
 
   const entries = Object.entries(manifest.files);
   // 種類（ディレクトリ・リンク・ファイル）ごとに分ける
@@ -276,16 +277,20 @@ async function _extractFilesFromManifest(
   });
 
   if (directory.length > 0) {
-    await Promise.all(
+    const made = await Promise.all(
       directory.map(async ({ path }) => {
         subtitle?.setSubtitle({
           key: 'server.readyJava.file',
           args: { path: path.path },
         });
-        await path.mkdir();
+        const result = await path.mkdir();
         numeric?.setValue(processed++);
+        return result;
       })
     );
+    // 1つでも作成できなかった場合はエラーを返す
+    const madeError = made.find(isError);
+    if (madeError !== undefined) return madeError;
   }
 
   if (file.length > 0) {

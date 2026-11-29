@@ -30,6 +30,7 @@ import {
   RESTRICTED_LAYER_IMPORTS,
   restrictedDynamicImportSelector,
   restrictedPackagePattern,
+  SAFE_EXTERNAL_APIS,
   SCRIPT_FILES,
   SHARED_FILES,
   TEST_FILES,
@@ -419,6 +420,19 @@ const baseConfig = tseslint.config(
           name: 'fetch',
           message: 'util の BytesData.fromURL を使ってください',
         },
+      ],
+    },
+  },
+  // 外部モジュールを直接扱ってよいファイル（util）は，外部モジュールの例外を Failable へ変換して提供する最下層であるため，
+  // 外部モジュールの関数を safeExec / safeExecAsync の外で呼ぶことを禁止する（テストは対象外）
+  // 例外を投げない関数は eslint-rules/config.js の SAFE_EXTERNAL_APIS，個別の例外は UNCONVERTED_EXTERNAL_CALL_EXCEPTIONS に登録する
+  {
+    files: MODULE_RESTRICTION_IGNORES.filter((f) => !TEST_FILES.includes(f)),
+    ignores: TEST_FILES,
+    rules: {
+      'serverstarter/no-unconverted-external-call': [
+        'error',
+        { converters: EXCEPTION_CONVERTERS, safeApis: SAFE_EXTERNAL_APIS },
       ],
     },
   },

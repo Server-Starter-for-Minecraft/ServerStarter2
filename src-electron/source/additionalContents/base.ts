@@ -17,7 +17,6 @@ import { zip } from 'app/src-electron/util/binary/archive/zip';
 import { Path } from 'app/src-electron/util/binary/path';
 import { errorMessage } from 'app/src-electron/util/error/construct';
 import { isError, isValid } from 'app/src-electron/util/error/error';
-import { safeExecAsync } from 'app/src-electron/util/error/failable';
 import { withError } from 'app/src-electron/util/error/witherror';
 import { asyncForEach, asyncMap } from 'app/src-electron/util/obj/objmap';
 import { genUUIDOf } from 'app/src-electron/util/random/uuid';
@@ -181,18 +180,8 @@ export class ServerAdditionalFiles<T extends Record<string, unknown>> {
   ): Promise<WithError<WorldFileData<T>[]>> {
     const dirPath = cwdPath.child(this.childPath);
     if (!(await dirPath.exists())) {
-      // Path.mkdir は失敗時に例外を投げるため，Result 型へ変換する（os/shell.ts の openFolder と同じ扱い）
-      const made = await safeExecAsync(async () => dirPath.mkdir());
-      if (isError(made))
-        return withError(
-          [],
-          [
-            errorMessage.data.path.creationFailed({
-              type: 'directory',
-              path: dirPath.path,
-            }),
-          ]
-        );
+      const made = await dirPath.mkdir();
+      if (isError(made)) return withError([], [made]);
     }
     const paths = await dirPath.iter();
     if (isError(paths)) return withError([], [paths]);
