@@ -81,13 +81,16 @@
   "properties": {
     "accepts-transfers": {
       "description": {
-        "ja": "プレイヤーが転送されたパケットを用いてサーバーにアクセスすることを許可する",
-        "en-US": "Allow servers to access them via transfer packets"
+        "ja": "他のサーバーから転送（/transfer コマンドなど）されてきたプレイヤーの接続を受け入れる",
+        "en-US": "Accept players transferred from other servers (e.g. by the /transfer command)"
       },
       "definitions": [
         {
           "type": "boolean",
-          "default": false
+          "default": false,
+          "minecraftVersion": {
+            "from": "24w03a"
+          }
         }
       ]
     },
@@ -96,8 +99,8 @@
         "world"
       ],
       "description": {
-        "ja": "5秒以上の飛行を許可",
-        "en-US": "Allowed to fly for more than 5 seconds"
+        "ja": "サバイバルモードでの飛行（MODなどによる）を許可する（無効の場合，5秒以上空中に浮いているプレイヤーはキックされる）",
+        "en-US": "Allow flight in Survival mode (e.g. with mods). When disabled, players floating in the air for more than 5 seconds are kicked"
       },
       "definitions": [
         {
@@ -117,7 +120,47 @@
       "definitions": [
         {
           "type": "boolean",
-          "default": true
+          "default": true,
+          "minecraftVersion": {
+            "to": "25w34b"
+          }
+        }
+      ]
+    },
+    "allowed-connection-ids": {
+      "groups": [
+        "network"
+      ],
+      "description": {
+        "ja": "接続を受け入れる接続ID（サーバーアドレスの最初の @ より前の部分）をカンマ区切りで指定（空欄の場合は制限しない，暗号化されないためセキュリティ目的には使わないこと）",
+        "en-US": "Comma-separated connection IDs (the part of the server address before the first @) to accept (no restriction when empty; not encrypted, so do not rely on it for security)"
+      },
+      "definitions": [
+        {
+          "type": "string",
+          "default": "",
+          "minecraftVersion": {
+            "from": "26.4-snapshot-1"
+          }
+        }
+      ]
+    },
+    "announce-player-achievements": {
+      "groups": [
+        "player"
+      ],
+      "description": {
+        "ja": "プレイヤーが実績を解除したときにチャットで通知する（1.12 以降はゲームルール announceAdvancements に置き換え）",
+        "en-US": "Announce in chat when a player earns an achievement (replaced by the announceAdvancements game rule in 1.12)"
+      },
+      "definitions": [
+        {
+          "type": "boolean",
+          "default": true,
+          "minecraftVersion": {
+            "from": "1.7.2",
+            "to": "17w17b"
+          }
         }
       ]
     },
@@ -132,7 +175,10 @@
       "definitions": [
         {
           "type": "boolean",
-          "default": true
+          "default": true,
+          "minecraftVersion": {
+            "from": "1.8.4"
+          }
         }
       ]
     },
@@ -147,7 +193,10 @@
       "definitions": [
         {
           "type": "boolean",
-          "default": true
+          "default": true,
+          "minecraftVersion": {
+            "from": "1.7.5"
+          }
         }
       ]
     },
@@ -159,7 +208,10 @@
       "definitions": [
         {
           "type": "string",
-          "default": ""
+          "default": "",
+          "minecraftVersion": {
+            "from": "24w21a"
+          }
         }
       ]
     },
@@ -173,7 +225,10 @@
           "type": "number",
           "default": 10,
           "step": 1,
-          "min": 0
+          "min": 0,
+          "minecraftVersion": {
+            "from": "26.2-pre-1"
+          }
         }
       ]
     },
@@ -187,7 +242,10 @@
           "type": "number",
           "default": 10,
           "step": 1,
-          "min": 0
+          "min": 0,
+          "minecraftVersion": {
+            "from": "26.2-pre-1"
+          }
         }
       ]
     },
@@ -209,7 +267,23 @@
             "easy",
             "normal",
             "hard"
-          ]
+          ],
+          "minecraftVersion": {
+            "from": "18w48a"
+          }
+        },
+        {
+          "type": "string",
+          "default": "1",
+          "enum": [
+            "0",
+            "1",
+            "2",
+            "3"
+          ],
+          "minecraftVersion": {
+            "to": "18w47b"
+          }
         }
       ]
     },
@@ -221,7 +295,10 @@
       "definitions": [
         {
           "type": "boolean",
-          "default": false
+          "default": false,
+          "minecraftVersion": {
+            "from": "25w34a"
+          }
         }
       ]
     },
@@ -236,7 +313,11 @@
       "definitions": [
         {
           "type": "boolean",
-          "default": false
+          "default": false,
+          "minecraftVersion": {
+            "from": "1.4",
+            "to": "25w34b"
+          }
         }
       ]
     },
@@ -248,7 +329,28 @@
       "definitions": [
         {
           "type": "boolean",
-          "default": false
+          "default": false,
+          "minecraftVersion": {
+            "from": "20w16a"
+          }
+        }
+      ]
+    },
+    "enable-legacy-status": {
+      "groups": [
+        "server"
+      ],
+      "description": {
+        "ja": "1.7より前のクライアントからのサーバー情報の問い合わせ（旧形式のステータス・Ping）に応答する",
+        "en-US": "Respond to server status requests (legacy status and ping) from clients older than 1.7"
+      },
+      "definitions": [
+        {
+          "type": "boolean",
+          "default": true,
+          "minecraftVersion": {
+            "from": "26.4-snapshot-1"
+          }
         }
       ]
     },
@@ -257,8 +359,8 @@
         "rcon-query"
       ],
       "description": {
-        "ja": "GameSpy4の接続を許可",
-        "en-US": "GameSpy4 connection allowed"
+        "ja": "GameSpy4 プロトコルによるサーバー情報の問い合わせ（Query）を許可する",
+        "en-US": "Allow server information queries using the GameSpy4 protocol (Query)"
       },
       "definitions": [
         {
@@ -293,7 +395,10 @@
       "definitions": [
         {
           "type": "boolean",
-          "default": true
+          "default": true,
+          "minecraftVersion": {
+            "from": "20w18a"
+          }
         }
       ]
     },
@@ -308,7 +413,18 @@
       "definitions": [
         {
           "type": "boolean",
-          "default": true
+          "default": true,
+          "minecraftVersion": {
+            "from": "1.19.1-pre2"
+          }
+        },
+        {
+          "type": "boolean",
+          "default": false,
+          "minecraftVersion": {
+            "from": "22w17a",
+            "to": "1.19.1-rc1"
+          }
         }
       ]
     },
@@ -317,13 +433,16 @@
         "security"
       ],
       "description": {
-        "ja": "ホワイトリストによる管理を強制する",
-        "en-US": "Deny participation to non-whitelisted players"
+        "ja": "ホワイトリストの再読み込み時に，ホワイトリストに登録されていないオンラインのプレイヤーをキックする",
+        "en-US": "Kick online players who are not on the whitelist when the whitelist is reloaded"
       },
       "definitions": [
         {
           "type": "boolean",
-          "default": false
+          "default": false,
+          "minecraftVersion": {
+            "from": "18w19a"
+          }
         }
       ]
     },
@@ -332,8 +451,8 @@
         "world"
       ],
       "description": {
-        "ja": "初期値を100とした際にエンティティの描画をどの範囲で行うかを割合で設定する",
-        "en-US": "Sets the range of entities to be drawn as a percentage when the initial value is 100"
+        "ja": "エンティティの情報をクライアントに送信する距離を，既定の距離に対する割合（%）で指定する",
+        "en-US": "Distance within which entities are sent to clients, as a percentage of the default distance"
       },
       "definitions": [
         {
@@ -341,7 +460,10 @@
           "default": 100,
           "step": 1,
           "min": 10,
-          "max": 1000
+          "max": 1000,
+          "minecraftVersion": {
+            "from": "20w18a"
+          }
         }
       ]
     },
@@ -356,7 +478,10 @@
       "definitions": [
         {
           "type": "boolean",
-          "default": false
+          "default": false,
+          "minecraftVersion": {
+            "from": "13w16a"
+          }
         }
       ]
     },
@@ -365,8 +490,8 @@
         "command"
       ],
       "description": {
-        "ja": "コマンドの利用レベル（1~4で指定）",
-        "en-US": "Function permission level (set between 1 to 4)"
+        "ja": "関数（function）から実行するコマンドの権限レベル（1~4で指定）",
+        "en-US": "Permission level of commands run by functions (set between 1 to 4)"
       },
       "definitions": [
         {
@@ -374,7 +499,10 @@
           "default": 2,
           "step": 1,
           "min": 1,
-          "max": 4
+          "max": 4,
+          "minecraftVersion": {
+            "from": "1.14.4-pre4"
+          }
         }
       ]
     },
@@ -396,7 +524,23 @@
             "creative",
             "adventure",
             "spectator"
-          ]
+          ],
+          "minecraftVersion": {
+            "from": "18w48a"
+          }
+        },
+        {
+          "type": "string",
+          "default": "0",
+          "enum": [
+            "0",
+            "1",
+            "2",
+            "3"
+          ],
+          "minecraftVersion": {
+            "to": "18w47b"
+          }
         }
       ]
     },
@@ -426,7 +570,18 @@
       "definitions": [
         {
           "type": "string",
-          "default": "{}"
+          "default": "{}",
+          "minecraftVersion": {
+            "from": "21w17a"
+          }
+        },
+        {
+          "type": "string",
+          "default": "",
+          "minecraftVersion": {
+            "from": "1.4",
+            "to": "21w16a"
+          }
         }
       ]
     },
@@ -450,13 +605,52 @@
         "player"
       ],
       "description": {
-        "ja": "オンラインのプレイヤーを隠す",
-        "en-US": "Hide online players"
+        "ja": "サーバーの選択画面に，オンラインのプレイヤーの名前を表示しない",
+        "en-US": "Do not show the names of online players on the server selection screen"
       },
       "definitions": [
         {
           "type": "boolean",
-          "default": false
+          "default": false,
+          "minecraftVersion": {
+            "from": "21w44a"
+          }
+        }
+      ]
+    },
+    "initial-disabled-packs": {
+      "groups": [
+        "generator"
+      ],
+      "description": {
+        "ja": "ワールドの新規作成時に自動で有効にしないデータパックをカンマ区切りで指定（作成済みのワールドには反映されない）",
+        "en-US": "Comma-separated data packs not to enable automatically when the world is created (no effect on existing worlds)"
+      },
+      "definitions": [
+        {
+          "type": "string",
+          "default": "",
+          "minecraftVersion": {
+            "from": "22w42a"
+          }
+        }
+      ]
+    },
+    "initial-enabled-packs": {
+      "groups": [
+        "generator"
+      ],
+      "description": {
+        "ja": "ワールドの新規作成時に有効にするデータパックをカンマ区切りで指定（実験的機能のパックは明示が必要，作成済みのワールドには反映されない）",
+        "en-US": "Comma-separated data packs to enable when the world is created (feature packs must be listed explicitly; no effect on existing worlds)"
+      },
+      "definitions": [
+        {
+          "type": "string",
+          "default": "vanilla",
+          "minecraftVersion": {
+            "from": "22w42a"
+          }
         }
       ]
     },
@@ -486,6 +680,20 @@
       "definitions": [
         {
           "type": "string",
+          "default": "minecraft:normal",
+          "enum": [
+            "minecraft:normal",
+            "minecraft:flat",
+            "minecraft:large_biomes",
+            "minecraft:amplified",
+            "minecraft:single_biome_surface"
+          ],
+          "minecraftVersion": {
+            "from": "22w11a"
+          }
+        },
+        {
+          "type": "string",
           "default": "default",
           "enum": [
             "default",
@@ -493,19 +701,41 @@
             "largeBiomes",
             "amplified",
             "buffet"
-          ]
+          ],
+          "minecraftVersion": {
+            "from": "18w48a",
+            "to": "1.18.2"
+          }
+        },
+        {
+          "type": "string",
+          "default": "DEFAULT",
+          "enum": [
+            "DEFAULT",
+            "FLAT",
+            "LARGEBIOMES",
+            "AMPLIFIED",
+            "CUSTOMIZED",
+            "BUFFET"
+          ],
+          "minecraftVersion": {
+            "to": "18w47b"
+          }
         }
       ]
     },
     "log-ips": {
       "description": {
-        "ja": "Falseに設定すると、プレイヤーがゲームに参加したときに、プレイヤーのIPがログに含まれないようにする",
-        "en-US": "When set to false, will prevent player IPs from being included in the log when players join the game"
+        "ja": "プレイヤーがサーバーに参加した際に，プレイヤーのIPアドレスをログに記録する",
+        "en-US": "Record the IP address of players in the log when they join the server"
       },
       "definitions": [
         {
           "type": "boolean",
-          "default": true
+          "default": true,
+          "minecraftVersion": {
+            "from": "23w31a"
+          }
         }
       ]
     },
@@ -517,7 +747,10 @@
       "definitions": [
         {
           "type": "string",
-          "default": ""
+          "default": "",
+          "minecraftVersion": {
+            "from": "25w42a"
+          }
         }
       ]
     },
@@ -529,7 +762,10 @@
       "definitions": [
         {
           "type": "boolean",
-          "default": false
+          "default": false,
+          "minecraftVersion": {
+            "from": "25w35a"
+          }
         }
       ]
     },
@@ -541,7 +777,10 @@
       "definitions": [
         {
           "type": "string",
-          "default": "localhost"
+          "default": "localhost",
+          "minecraftVersion": {
+            "from": "25w35a"
+          }
         }
       ]
     },
@@ -556,7 +795,21 @@
           "default": 0,
           "step": 1,
           "min": 0,
-          "max": 65535
+          "max": 65535,
+          "minecraftVersion": {
+            "from": "25w37a"
+          }
+        },
+        {
+          "type": "number",
+          "default": 25585,
+          "step": 1,
+          "min": 0,
+          "max": 65535,
+          "minecraftVersion": {
+            "from": "25w35a",
+            "to": "25w36b"
+          }
         }
       ]
     },
@@ -568,7 +821,10 @@
       "definitions": [
         {
           "type": "string",
-          "default": ""
+          "default": "",
+          "minecraftVersion": {
+            "from": "25w37a"
+          }
         }
       ]
     },
@@ -580,7 +836,10 @@
       "definitions": [
         {
           "type": "boolean",
-          "default": true
+          "default": true,
+          "minecraftVersion": {
+            "from": "25w37a"
+          }
         }
       ]
     },
@@ -592,7 +851,10 @@
       "definitions": [
         {
           "type": "string",
-          "default": ""
+          "default": "",
+          "minecraftVersion": {
+            "from": "25w37a"
+          }
         }
       ]
     },
@@ -604,7 +866,10 @@
       "definitions": [
         {
           "type": "string",
-          "default": ""
+          "default": "",
+          "minecraftVersion": {
+            "from": "25w37a"
+          }
         }
       ]
     },
@@ -620,7 +885,10 @@
         {
           "type": "number",
           "default": 256,
-          "step": 8
+          "step": 8,
+          "minecraftVersion": {
+            "to": "1.16.5"
+          }
         }
       ]
     },
@@ -636,7 +904,10 @@
         {
           "type": "number",
           "default": 1000000,
-          "step": 1
+          "step": 1,
+          "minecraftVersion": {
+            "from": "22w11a"
+          }
         }
       ]
     },
@@ -663,8 +934,8 @@
         "command"
       ],
       "description": {
-        "ja": "サーバーが動作不能になってから強制終了するまでの時間をミリ秒で指定（-1で強制終了を無効化）",
-        "en-US": "Time in milliseconds between server inoperability and forced shutdown (-1 to disable forced shutdown)"
+        "ja": "1ティックの処理にかかる時間がこの値（ミリ秒）を超えた場合に，サーバーが応答しないとみなして強制終了する（-1で強制終了を無効化）",
+        "en-US": "If a single tick takes longer than this (in milliseconds), the server is considered unresponsive and is shut down (-1 to disable)"
       },
       "definitions": [
         {
@@ -672,7 +943,10 @@
           "default": 60000,
           "step": 1,
           "min": -1,
-          "max": 9007199254740991
+          "max": 9007199254740991,
+          "minecraftVersion": {
+            "from": "14w31a"
+          }
         }
       ]
     },
@@ -681,8 +955,8 @@
         "generator"
       ],
       "description": {
-        "ja": "ワールドのサイズを半径で指定",
-        "en-US": "World size specified by radius"
+        "ja": "ワールドボーダーを広げられる最大の半径をブロック数で指定",
+        "en-US": "Maximum radius (in blocks) to which the world border can be expanded"
       },
       "definitions": [
         {
@@ -690,7 +964,10 @@
           "default": 29999984,
           "step": 1,
           "min": 1,
-          "max": 29999984
+          "max": 29999984,
+          "minecraftVersion": {
+            "from": "14w18a"
+          }
         }
       ]
     },
@@ -714,15 +991,18 @@
         "network"
       ],
       "description": {
-        "ja": "ネットワークの圧縮度合いを整数で指定",
-        "en-US": "Specifies the degree of network compression as an integer"
+        "ja": "このサイズ（バイト）以上のパケットを圧縮して送信する（-1で圧縮しない）",
+        "en-US": "Packets of this size (in bytes) or larger are compressed (-1 to disable compression)"
       },
       "definitions": [
         {
           "type": "number",
           "default": 256,
           "step": 1,
-          "min": -1
+          "min": -1,
+          "minecraftVersion": {
+            "from": "14w28a"
+          }
         }
       ]
     },
@@ -755,7 +1035,10 @@
           "default": 4,
           "step": 1,
           "min": 0,
-          "max": 4
+          "max": 4,
+          "minecraftVersion": {
+            "from": "13w18a"
+          }
         }
       ]
     },
@@ -768,7 +1051,10 @@
         {
           "type": "number",
           "default": 60,
-          "step": 1
+          "step": 1,
+          "minecraftVersion": {
+            "from": "24w33a"
+          }
         }
       ]
     },
@@ -777,15 +1063,18 @@
         "player"
       ],
       "description": {
-        "ja": "指定した秒数（＝整数値）放置するとサーバーからキックされる",
-        "en-US": "If left unattended for a specified number of seconds (= an integer value), the server will kick the user"
+        "ja": "指定した時間（分）操作のないプレイヤーをサーバーからキックする（0でキックしない）",
+        "en-US": "Kick players who have been idle for the specified number of minutes (0 to never kick)"
       },
       "definitions": [
         {
           "type": "number",
           "default": 0,
           "step": 1,
-          "min": 0
+          "min": 0,
+          "minecraftVersion": {
+            "from": "1.6.3"
+          }
         }
       ]
     },
@@ -794,13 +1083,16 @@
         "network"
       ],
       "description": {
-        "ja": "falseの時にVPNやプロキシからの接続を許可する",
-        "en-US": "Allow connection from VPN or Proxy when set to False"
+        "ja": "Mojangの認証サーバーへの接続元と異なるネットワークから接続してきたプレイヤー（VPNやプロキシの利用など）を拒否する",
+        "en-US": "Reject players connecting from a different network than the one used to authenticate with Mojang (e.g. via a VPN or proxy)"
       },
       "definitions": [
         {
           "type": "boolean",
-          "default": false
+          "default": false,
+          "minecraftVersion": {
+            "from": "16w38a"
+          }
         }
       ]
     },
@@ -812,7 +1104,11 @@
       "definitions": [
         {
           "type": "boolean",
-          "default": false
+          "default": false,
+          "minecraftVersion": {
+            "from": "22w19a",
+            "to": "1.19.2"
+          }
         }
       ]
     },
@@ -827,7 +1123,10 @@
       "definitions": [
         {
           "type": "boolean",
-          "default": true
+          "default": true,
+          "minecraftVersion": {
+            "to": "25w34b"
+          }
         }
       ]
     },
@@ -854,15 +1153,18 @@
         "network"
       ],
       "description": {
-        "ja": "クライアントが１秒間に送信できる最大パケット量を指定",
-        "en-US": "Specifies the maximum amount of packets a client can send per second"
+        "ja": "クライアントが1秒間に送信できる最大のパケット数を指定（超えたプレイヤーはキックされる，0で制限しない）",
+        "en-US": "Maximum number of packets a client can send per second; players exceeding it are kicked (0 to disable)"
       },
       "definitions": [
         {
           "type": "number",
           "default": 0,
           "step": 1,
-          "min": 0
+          "min": 0,
+          "minecraftVersion": {
+            "from": "20w28a"
+          }
         }
       ]
     },
@@ -912,7 +1214,10 @@
             "deflate",
             "lz4",
             "none"
-          ]
+          ],
+          "minecraftVersion": {
+            "from": "24w04a"
+          }
         }
       ]
     },
@@ -927,7 +1232,29 @@
       "definitions": [
         {
           "type": "string",
-          "default": ""
+          "default": "",
+          "minecraftVersion": {
+            "from": "13w36a"
+          }
+        }
+      ]
+    },
+    "resource-pack-hash": {
+      "groups": [
+        "resourcepack"
+      ],
+      "description": {
+        "ja": "サーバーリソースパックのSHA-1ハッシュ値（resource-pack-sha1 の旧名）",
+        "en-US": "SHA-1 hash of the server resource pack (old name of resource-pack-sha1)"
+      },
+      "definitions": [
+        {
+          "type": "string",
+          "default": "",
+          "minecraftVersion": {
+            "from": "14w31a",
+            "to": "1.8.9"
+          }
         }
       ]
     },
@@ -942,7 +1269,10 @@
       "definitions": [
         {
           "type": "string",
-          "default": ""
+          "default": "",
+          "minecraftVersion": {
+            "from": "1.20.3-pre1"
+          }
         }
       ]
     },
@@ -951,13 +1281,16 @@
         "resourcepack"
       ],
       "description": {
-        "ja": "サーバーリソースパックのプロンプト",
-        "en-US": "Prompt of server resource pack"
+        "ja": "サーバーリソースパックの導入を求める画面に表示するメッセージ",
+        "en-US": "Message shown on the screen asking players to use the server resource pack"
       },
       "definitions": [
         {
           "type": "string",
-          "default": ""
+          "default": "",
+          "minecraftVersion": {
+            "from": "21w15a"
+          }
         }
       ]
     },
@@ -966,13 +1299,16 @@
         "resourcepack"
       ],
       "description": {
-        "ja": "サーバーリソースパックのハッシュ値",
-        "en-US": "Hash value of the server resource pack"
+        "ja": "サーバーリソースパックのSHA-1ハッシュ値（リソースパックの検証に使用）",
+        "en-US": "SHA-1 hash of the server resource pack (used to verify the pack)"
       },
       "definitions": [
         {
           "type": "string",
-          "default": ""
+          "default": "",
+          "minecraftVersion": {
+            "from": "15w49a"
+          }
         }
       ]
     },
@@ -987,7 +1323,10 @@
       "definitions": [
         {
           "type": "boolean",
-          "default": false
+          "default": false,
+          "minecraftVersion": {
+            "from": "20w45a"
+          }
         }
       ]
     },
@@ -996,8 +1335,8 @@
         "network"
       ],
       "description": {
-        "ja": "サーバーを立てるIPアドレス",
-        "en-US": "IP address to set up a server"
+        "ja": "サーバーが接続を待ち受けるIPアドレス（空欄の場合はすべてのアドレスで待ち受ける）",
+        "en-US": "IP address the server listens on (listens on all addresses when empty)"
       },
       "definitions": [
         {
@@ -1029,8 +1368,8 @@
         "world"
       ],
       "description": {
-        "ja": "サーバー上でエンティティをシミュレーションする範囲を設定する",
-        "en-US": "Sets the range of entities to be simulated"
+        "ja": "プレイヤーの周囲でエンティティやブロックを動作させる（ティックを処理する）範囲をチャンク数で指定",
+        "en-US": "Distance (in chunks) around players within which entities and blocks are updated (ticked)"
       },
       "definitions": [
         {
@@ -1038,7 +1377,10 @@
           "default": 10,
           "step": 1,
           "min": 3,
-          "max": 32
+          "max": 32,
+          "minecraftVersion": {
+            "from": "21w38a"
+          }
         }
       ]
     },
@@ -1050,7 +1392,10 @@
       "definitions": [
         {
           "type": "boolean",
-          "default": true
+          "default": true,
+          "minecraftVersion": {
+            "to": "21w42a"
+          }
         }
       ]
     },
@@ -1065,7 +1410,10 @@
       "definitions": [
         {
           "type": "boolean",
-          "default": true
+          "default": true,
+          "minecraftVersion": {
+            "to": "1.21.1"
+          }
         }
       ]
     },
@@ -1080,7 +1428,10 @@
       "definitions": [
         {
           "type": "boolean",
-          "default": true
+          "default": true,
+          "minecraftVersion": {
+            "to": "25w34b"
+          }
         }
       ]
     },
@@ -1095,7 +1446,10 @@
       "definitions": [
         {
           "type": "boolean",
-          "default": true
+          "default": true,
+          "minecraftVersion": {
+            "to": "1.21.1"
+          }
         }
       ]
     },
@@ -1104,15 +1458,36 @@
         "world"
       ],
       "description": {
-        "ja": "      ブロック・オブジェクトの設置・破壊が禁止される範囲をスポーン中心からの半径で指定（整数値）      ただし，OP権限を有するプレイヤーには無効",
-        "en-US": "Specifies the radius from the center of the spawn (integer value) within which blocks and objects are prohibited from being placed or destroyed.      However, this is not valid for players with OP."
+        "ja": "ブロックの設置・破壊が禁止される範囲をスポーン地点からの半径で指定（0で無効，OP権限を有するプレイヤーには適用されない）",
+        "en-US": "Radius around the world spawn within which blocks cannot be placed or broken (0 to disable; does not apply to players with OP)"
       },
       "definitions": [
         {
           "type": "number",
           "default": 16,
           "step": 1,
-          "min": 0
+          "min": 0,
+          "minecraftVersion": {
+            "from": "1.4"
+          }
+        }
+      ]
+    },
+    "status-contact-details": {
+      "groups": [
+        "server"
+      ],
+      "description": {
+        "ja": "サーバーのステータス情報に含める管理者の連絡先（自由な形式のテキスト，空欄の場合は送信しない）",
+        "en-US": "Contact details of the server owner included in the server status (free text; not sent when empty)"
+      },
+      "definitions": [
+        {
+          "type": "string",
+          "default": "",
+          "minecraftVersion": {
+            "from": "26.4-snapshot-1"
+          }
         }
       ]
     },
@@ -1126,7 +1501,10 @@
           "type": "number",
           "default": 0,
           "step": 1,
-          "min": 0
+          "min": 0,
+          "minecraftVersion": {
+            "from": "25w35a"
+          }
         }
       ]
     },
@@ -1141,7 +1519,10 @@
       "definitions": [
         {
           "type": "boolean",
-          "default": true
+          "default": true,
+          "minecraftVersion": {
+            "from": "20w14a"
+          }
         }
       ]
     },
@@ -1153,7 +1534,10 @@
       "definitions": [
         {
           "type": "string",
-          "default": ""
+          "default": "",
+          "minecraftVersion": {
+            "from": "1.16.4-pre1"
+          }
         }
       ]
     },
@@ -1168,7 +1552,28 @@
           "default": 0,
           "step": 1,
           "min": 0,
-          "max": 1
+          "max": 1,
+          "minecraftVersion": {
+            "from": "24w33a"
+          }
+        }
+      ]
+    },
+    "texture-pack": {
+      "groups": [
+        "resourcepack"
+      ],
+      "description": {
+        "ja": "接続したプレイヤーに使用を促すサーバーテクスチャパックのURL（resource-pack の前身）",
+        "en-US": "URL of the server texture pack offered to players who join (predecessor of resource-pack)"
+      },
+      "definitions": [
+        {
+          "type": "string",
+          "default": "",
+          "minecraftVersion": {
+            "to": "1.6.4"
+          }
         }
       ]
     },
@@ -1183,7 +1588,10 @@
       "definitions": [
         {
           "type": "boolean",
-          "default": true
+          "default": true,
+          "minecraftVersion": {
+            "from": "1.8.1-pre1"
+          }
         }
       ]
     },
@@ -1192,8 +1600,8 @@
         "world"
       ],
       "description": {
-        "ja": "チャンク単位の描画距離",
-        "en-US": "View distance by a chunk"
+        "ja": "サーバーがクライアントに送信するワールドの範囲（描画距離）をチャンク数で指定",
+        "en-US": "Distance (in chunks) of the world the server sends to clients (view distance)"
       },
       "definitions": [
         {
@@ -1214,6 +1622,13 @@
         "en-US": "Manage player login by the white list"
       },
       "definitions": [
+        {
+          "type": "boolean",
+          "default": true,
+          "minecraftVersion": {
+            "from": "26.3-snapshot-2"
+          }
+        },
         {
           "type": "boolean",
           "default": false
