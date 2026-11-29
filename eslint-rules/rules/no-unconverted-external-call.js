@@ -18,6 +18,14 @@ import { reportOutsideInSourceTest } from '../utils/scope.js';
  * - TypeScript の標準ライブラリ（`lib.*.d.ts`。`JSON.parse` など）は対象外とする（例外を投げるものは no-unsafe-throwing-call で扱う）
  * - 例外を投げない外部モジュールの関数（`path.join`・イベントの登録など）は，設定（`safeApis`）で除外する
  * - `safeExec` などに直接渡した関数の中での呼び出しは，例外が Failable に変換されるため許可する
+ *
+ * 既知の制限（検出しないもの）:
+ * - 呼び出し先の宣言を解決できない呼び出し（any の値・型定義の無いモジュール）
+ * - 関数を呼ばずに値として渡すこと（`paths.map(fs.stat)` など）
+ * - getter・setter・`for await` による外部の非同期イテレーターの消費・タグ付きテンプレート
+ *
+ * 対象のファイルは eslint.config.js で指定する（現在は util のみ。MODULE_IMPORT_EXCEPTIONS で外部パッケージを
+ * 直接扱っているロガー・Git の操作などは対象外）
  */
 
 /**

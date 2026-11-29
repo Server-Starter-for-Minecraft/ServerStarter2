@@ -39,6 +39,7 @@ ruleTester.run('no-unconverted-external-call', rule, {
       code: `${CONVERTER_PRELUDE} export const f = async () => safeExecAsync(async () => readFile('a'));`,
       options,
     },
+    // （同期の safeExec に非同期の処理を渡すことは，no-unsafe-throwing-call で別に報告する）
     {
       code: `${CONVERTER_PRELUDE} export const f = () => safeExec(() => readFile('a'));`,
       options,
@@ -46,6 +47,27 @@ ruleTester.run('no-unconverted-external-call', rule, {
     // 例外を投げない関数として登録したもの（宣言元のファイルのすべて・名前で指定）
     { code: `${CONVERTER_PRELUDE} export const p = join('a', 'b');`, options },
     { code: `${CONVERTER_PRELUDE} export const s = z.string();`, options },
+    // 名前で登録したコンストラクタ（new による呼び出し）
+    {
+      code: `${CONVERTER_PRELUDE} import { Writable } from 'stream'; export const w = new Writable();`,
+      options: [
+        {
+          ...options[0],
+          safeApis: [
+            {
+              declarationFile: /\/@types\/node\/stream\.d\.ts$/,
+              names: ['Writable'],
+              reason: 'ストリームの作成のみ',
+            },
+          ],
+        },
+      ],
+    },
+    // 呼び出し先の宣言を解決できない呼び出しは対象外（既知の制限）
+    {
+      code: `${CONVERTER_PRELUDE} declare const unknownModule: any; export const v = unknownModule.read();`,
+      options,
+    },
     // 自作の関数・TypeScript の標準ライブラリは対象外
     {
       code: `${CONVERTER_PRELUDE} const read = (p: string) => p; export const v = read('a');`,

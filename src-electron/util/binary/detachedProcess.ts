@@ -1,4 +1,7 @@
 import { spawn } from 'child_process';
+import { isError } from '../error/error';
+import { safeExec } from '../error/failable';
+import { ignoreError } from '../error/ignore';
 
 /**
  * シェルを介さずに、アプリの終了後も動作し続ける子プロセスを起動する（インストーラーの起動に利用する）
@@ -48,13 +51,22 @@ async function spawnDetached(
   shell: boolean
 ): Promise<boolean> {
   return new Promise<boolean>((resolve) => {
-    const sub = spawn(command, args, {
-      cwd,
-      env: process.env,
-      shell,
-      detached: true,
-      windowsHide: true,
-    });
+    // 起動の失敗の多くは error イベントで通知されるが，Windows で shell なしに .bat を起動する場合（EINVAL）などは
+    // 同期的に例外を投げるため，Failable に変換する
+    const sub = safeExec(() =>
+      spawn(command, args, {
+        cwd,
+        env: process.env,
+        shell,
+        detached: true,
+        windowsHide: true,
+      })
+    );
+    if (isError(sub)) {
+      ignoreError(sub, '起動の成否のみを呼び出し元へ返す');
+      resolve(false);
+      return;
+    }
     sub.once('spawn', () => {
       sub.unref();
       resolve(true);

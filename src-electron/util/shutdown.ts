@@ -1,8 +1,15 @@
-import { exec, ExecException } from 'child_process';
+import { exec } from 'child_process';
+import { Failable } from '../schema/error';
+import { fromRuntimeError, isError } from './error/error';
+import { safeExec } from './error/failable';
 import { osPlatform } from './os/os';
 
-// PCをシャットダウン
-export async function shutdown() {
+/**
+ * PCをシャットダウンする
+ *
+ * @returns シャットダウンのコマンドを実行できなかった場合はエラー
+ */
+export async function shutdown(): Promise<Failable<void>> {
   switch (osPlatform) {
     case 'windows-x64':
       return shutdownWindows();
@@ -15,11 +22,21 @@ export async function shutdown() {
   }
 }
 
-async function promiseProcess(command: string) {
-  return new Promise<ExecException | null>((resolve) => {
-    exec(command, (error) => {
-      resolve(error);
-    });
+/**
+ * コマンドを実行し，終了を待つ
+ *
+ * @param command 実行するコマンド
+ * @returns 実行できなかった・失敗した場合はエラー
+ */
+async function promiseProcess(command: string): Promise<Failable<void>> {
+  return new Promise<Failable<void>>((resolve) => {
+    // 起動の失敗の多くはコールバックで通知されるが，引数が不正な場合などは同期的に例外を投げる
+    const started = safeExec(() =>
+      exec(command, (error) =>
+        resolve(error === null ? undefined : fromRuntimeError(error))
+      )
+    );
+    if (isError(started)) resolve(started);
   });
 }
 

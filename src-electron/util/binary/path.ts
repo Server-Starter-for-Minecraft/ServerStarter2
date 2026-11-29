@@ -193,7 +193,9 @@ export class Path {
    * ディレクトリを作成する（既にある場合は何もしない）
    *
    * @param recursive 親のディレクトリも作成するか
-   * @returns 作成できなかった場合（同名のファイルがある・権限がないなど）はエラー
+   * 同名のファイルが既にある場合も何もしない（フォルダであることは呼び出し元で確認する）
+   *
+   * @returns 作成できなかった場合（親のパスがファイル・権限がないなど）はエラー
    */
   mkdir = exclusive(this._mkdir);
   private async _mkdir(recursive = true): Promise<Failable<void>> {
@@ -210,32 +212,12 @@ export class Path {
   }
 
   /**
-   * ディレクトリが無かったら作成する
-   *
-   * @returns 作成できなかった場合はエラー
-   */
-  ensureDir = exclusive(this._ensureDir);
-  private async _ensureDir(options?: {
-    mode?: number;
-  }): Promise<Failable<void>> {
-    const ensured = await safeExecAsync(async () =>
-      fs.ensureDir(this._path, options)
-    );
-    if (isError(ensured)) {
-      return errorMessage.data.path.creationFailed({
-        type: 'directory',
-        path: this.path,
-      });
-    }
-  }
-
-  /**
    * ディレクトリが空の状態を保証する
    *
    * ディレクトリが空でなければ、ディレクトリの内容を削除する。
    * ディレクトリが存在しない場合は作成する。ディレクトリ自体は削除されない。
    *
-   * @returns 内容を削除できなかった・作成できなかった場合はエラー
+   * @returns 内容を削除できなかった・作成できなかった場合はエラー（いずれも deletionFailed として返す）
    */
   emptyDir = exclusive(this._emptyDir);
   private async _emptyDir(): Promise<Failable<void>> {
@@ -490,54 +472,10 @@ export class Path {
     return this._remove();
   }
 
-  /**
-   * ファイル・ディレクトリ（中身を含む）の権限を変更する
-   *
-   * @param premission 設定する権限（`0o755` など）
-   * @returns 変更できなかった場合はエラー
-   */
-  async changePermission(premission: number): Promise<Failable<void>> {
-    const changed = await changePermissionsRecursively(this._path, premission);
-    if (isError(changed)) {
-      return errorMessage.data.path.creationFailed({
-        type: 'file',
-        path: this.path,
-      });
-    }
-  }
-
   test = exclusive(this._test);
   private async _test(delay: number) {
     await sleep(delay);
     return delay;
-  }
-}
-
-/**
- * 再帰的にファイルの権限を書き換える
- *
- * @param basePath 対象のファイル・ディレクトリ
- * @param mode 設定する権限
- * @returns 1つでも書き換えられなかった場合はエラー
- */
-async function changePermissionsRecursively(
-  basePath: string,
-  mode: number
-): Promise<Failable<void>> {
-  if (!(await fs.pathExists(basePath))) return;
-  const changed = await safeExecAsync(async () => fs.chmod(basePath, mode));
-  if (isError(changed)) return changed;
-  const stat = await safeExecAsync(async () => fs.lstat(basePath));
-  if (isError(stat)) return stat;
-  if (!stat.isDirectory()) return;
-  const files = await safeExecAsync(async () => fs.readdir(basePath));
-  if (isError(files)) return files;
-  for (const file of files) {
-    const result = await changePermissionsRecursively(
-      join(basePath, file),
-      mode
-    );
-    if (isError(result)) return result;
   }
 }
 
@@ -714,8 +652,9 @@ if (import.meta.vitest) {
       await a.remove();
       expect(await a.exists()).toBe(false);
 
-      // ensureDirはディレクトリが存在しない場合のみ作成する
-      await a.ensureDir();
+      // mkdirは既にディレクトリがある場合は何もしない
+      await a.mkdir();
+      assertOk(await a.mkdir());
       expect(await a.exists()).toBe(true);
 
       // emptyDirはディレクトリが空であることを保証する
@@ -857,7 +796,6 @@ if (import.meta.vitest) {
       assertOk(await blocker.writeText('file'));
       const inner = blocker.child('inner');
       expect(isError(await inner.mkdir())).toBe(true);
-      expect(isError(await inner.ensureDir())).toBe(true);
       expect(isError(await inner.emptyDir())).toBe(true);
     });
 

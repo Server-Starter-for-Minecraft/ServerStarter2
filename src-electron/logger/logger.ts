@@ -8,6 +8,7 @@ import { logDir } from '../lifecycle/paths';
 import { Path } from '../util/binary/path';
 import { electron } from '../util/electron/runtime';
 import { isError, isValid } from '../util/error/error';
+import { safeExecAsync } from '../util/error/failable';
 import { InfinitMap } from '../util/helper/infinitMap';
 import { isValidIP } from '../util/network/ipFormat';
 import { randomInt } from '../util/random/random';
@@ -164,9 +165,15 @@ log4js.configure({
 // システム終了時にログの記録終了を明示的に宣言
 onQuit(log4js.shutdown, true);
 
-/** パスにあるログをアーカイブする */
+/** パスにあるログをアーカイブし，保存期間を過ぎたログを削除する */
 async function archiveLog(...logPaths: Path[]) {
-  // .latestを圧縮してアーカイブ
+  // アーカイブに失敗しても，保存期間を過ぎたログの削除は続ける
+  await archiveLatestLog(logPaths);
+  await removeExpiredLogs();
+}
+
+/** .latestを圧縮してアーカイブする（失敗はログに残す） */
+async function archiveLatestLog(logPaths: Path[]) {
   const existences = await Promise.all(logPaths.map(async (p) => p.exists()));
   if (logPaths.length > 0 && existences.every((exists) => exists)) {
     const lastUpdateTime = await logPaths[0].lastUpdateTime();
@@ -193,18 +200,27 @@ async function archiveLog(...logPaths: Path[]) {
     }
     const archivedPaths = newPaths.filter(isValid);
     // utils/gzを使うと，GzipクラスとPathクラスが循環参照となるため使用しない
-    await c(
-      {
-        gzip: true,
-        file: archivePath.path,
-        cwd: logPaths[0].parent().path,
-      },
-      archivedPaths.map((path) => path.basename())
+    const archived = await safeExecAsync(async () =>
+      c(
+        {
+          gzip: true,
+          file: archivePath.path,
+          cwd: logPaths[0].parent().path,
+        },
+        archivedPaths.map((path) => path.basename())
+      )
     );
+    // 圧縮できなかったログは残す（保存期間を過ぎたら削除の処理で消す）
+    if (isError(archived)) {
+      rootLogger.logger.archive().warn(archived);
+      return;
+    }
     await removeLogFiles(archivedPaths);
   }
+}
 
-  // 保存期間を過ぎたログと，作りかけのアーカイブを削除
+/** 保存期間を過ぎたログと，作りかけのアーカイブを削除する */
+async function removeExpiredLogs() {
   const thresholdDate = dayjs().subtract(LOG_RETENTION_DAYS, 'd');
   const paths = await logDir.iter();
   if (isError(paths)) {

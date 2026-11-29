@@ -22,7 +22,7 @@ export async function createTar(
   const inner = await directoryPath.iter();
   if (isError(inner)) return inner;
 
-  // tar の c は，対象のファイルを読めない場合などに同期的に例外を投げるため，Failable に変換する
+  // tar の c は，対象のパスが空の場合（空のフォルダ）や不正なオプションで同期的に例外を投げるため，Failable に変換する
   const tarStream = safeExec(() =>
     c(
       {
@@ -35,8 +35,10 @@ export async function createTar(
     )
   );
   if (isError(tarStream)) return tarStream;
-  // 書き込み中の失敗は error イベントで通知される
+  // 読み込み中の失敗（途中で消えた・ロックされたファイルなど）は tar のストリームの error イベントで，
+  // 書き込み先の失敗は書き込み先のストリームの error イベントで通知される（pipe はエラーを伝えないため両方で受け取る）
   const result = await new Promise<Failable<undefined>>((resolve) => {
+    tarStream.on('error', (e) => resolve(fromRuntimeError(e)));
     tarStream
       .pipe(bufferStream)
       .on('finish', () => resolve(undefined))
@@ -100,6 +102,12 @@ if (import.meta.vitest) {
 
       // 元ファイルと「圧縮->解凍」したファイルが一致するか確認
       expect(await txtFile.text()).toBe(await decompressedFile.text());
+    });
+
+    test('空のフォルダは，例外ではなくエラーを返す', async () => {
+      const emptyDir = new Path(__dirname).child('work', 'tar-empty');
+      assertOk(await emptyDir.emptyDir());
+      expect(isError(await createTar(emptyDir))).toBe(true);
     });
   });
 }

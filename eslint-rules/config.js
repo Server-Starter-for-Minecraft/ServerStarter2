@@ -563,31 +563,20 @@ export const SAFE_EXTERNAL_APIS = [
   {
     declarationFile:
       /\/@types\/node\/(events|stream|net|child_process)\.d\.ts$/,
-    names: [
-      'on',
-      'once',
-      'off',
-      'setEncoding',
-      'unref',
-      'pipe',
-      'write',
-      'callback',
-      'close',
-      'Writable',
-    ],
+    names: ['on', 'once', 'setEncoding', 'unref'],
+    reason: 'イベントの登録・設定の変更のみで，例外を投げない',
+  },
+  {
+    declarationFile: /\/@types\/node\/(stream|net)\.d\.ts$/,
+    names: ['pipe', 'write', 'callback', 'close', 'Writable'],
     reason:
-      'イベントの登録・ストリームの操作で，失敗は error イベントで通知される',
+      'ストリームの操作で，失敗は error イベントで通知される（呼び出し側で error のリスナーを登録すること。pipe はパイプ元のエラーを伝えないため，パイプ元にも登録する）',
   },
   {
     declarationFile: /\/node_modules\/minipass\//,
     names: ['pipe', 'on'],
-    reason: 'tar のストリームの操作で，失敗は error イベントで通知される',
-  },
-  {
-    declarationFile: /\/@types\/node\/child_process\.d\.ts$/,
-    names: ['spawn', 'exec'],
     reason:
-      '起動の失敗（実行ファイルが無いなど）は error イベント・コールバックで通知される（同期的に投げるのは引数の型が不正な場合のみで，型で保証している）',
+      'tar のストリームの操作で，失敗は error イベントで通知される（呼び出し側で error のリスナーを登録すること）',
   },
   {
     declarationFile: /\/@types\/node\/net\.d\.ts$/,
@@ -619,8 +608,9 @@ export const SAFE_EXTERNAL_APIS = [
 /**
  * 外部モジュールの関数を Failable へ変換せずに呼んでよい範囲（`serverstarter/no-unconverted-external-call` の例外）
  *
- * 入力が固定であるなど，実行時に例外を投げないことが明らかな呼び出しに限る。
- * 追加する場合は，例外を投げない理由を `reason` に必ず書く
+ * 入力が固定であるなど実行時に例外を投げないことが明らかな呼び出し，別の経路で Failable に変換される呼び出し，
+ * 失敗した場合に起動を中止すべき呼び出しに限る。
+ * 追加する場合は，変換しなくてよい理由を `reason` に必ず書く
  *
  * @type {ScopedException[]}
  */
@@ -635,7 +625,7 @@ export const UNCONVERTED_EXTERNAL_CALL_EXCEPTIONS = [
     file: 'src-electron/util/binary/bytesData.ts',
     functions: ['hash'],
     reason:
-      'ハッシュのアルゴリズムは型で sha1 / sha256 / md5 に限定しており，例外を投げない',
+      'ハッシュのアルゴリズムは型で sha1 / sha256 / md5 に限定しており，ハッシュの作成（createHash）・計算（update・digest）はバイト列に対して例外を投げない',
   },
   {
     file: 'src-electron/util/binary/archive/zipFile.ts',
@@ -647,12 +637,13 @@ export const UNCONVERTED_EXTERNAL_CALL_EXCEPTIONS = [
     file: 'src-electron/util/versioning/versionedSchema.ts',
     functions: ['migrate'],
     reason:
-      '設定ファイル（JSON）から読み込んだ値のみを複製するため，structuredClone が複製できない値（関数など）を含まない',
+      '設定ファイル（JSON）から読み込んだ値のみを複製するため，structuredClone が複製できない値（関数など）を含まない（呼び出し元の safeParse でも safeExec で包んでいる）',
   },
   {
     file: 'src-electron/util/random/random.ts',
     functions: ['randomInt'],
-    reason: '呼び出し元は定数の範囲（最小値 < 最大値）のみを渡す',
+    reason:
+      '呼び出し元は定数の範囲（最小値 < 最大値の整数）のみを渡す（前提を randomInt の JSDoc に記載している）',
   },
 ];
 

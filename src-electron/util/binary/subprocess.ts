@@ -1,4 +1,5 @@
 import { ChildProcess, spawn } from 'child_process';
+import { ErrorMessage } from 'app/src-electron/schema/error';
 import { Failable } from 'app/src-electron/util/error/failable';
 import { onQuit } from '../../lifecycle/lifecycle';
 import { errorMessage } from '../error/construct';
@@ -16,6 +17,23 @@ export type ChildProcessPromise = Promise<Failable<undefined>> & {
   kill(signal?: number | NodeJS.Signals | undefined): Promise<void>;
   write(msg: string): Promise<void>;
 };
+
+/**
+ * 起動できなかった子プロセスを表す ChildProcessPromise を作る
+ *
+ * spawn は起動の失敗の多くを error イベントで通知するが，Windows で shell なしに .bat を起動する場合（EINVAL）や
+ * 引数に NUL 文字を含む場合などは同期的に例外を投げるため，その失敗を同じ形で返す
+ *
+ * @param error 起動の失敗
+ * @returns 直ちに error で完了する ChildProcessPromise
+ */
+function failedProcess(error: ErrorMessage): ChildProcessPromise {
+  return decoratePromise(Promise.resolve(error), {
+    finished: () => true,
+    kill: async () => {},
+    write: async () => {},
+  });
+}
 
 function promissifyProcess(
   process: ChildProcess,
@@ -77,6 +95,10 @@ function promissifyProcess(
   // アプリケーション終了時にプロセスをkill
   const dispatch = onQuit(async () => kill(), true);
 
+  // 終了直後のプロセスへの書き込み（EPIPE など）は error イベントで通知されるため，ログに残す
+  // （リスナーが無いと未処理のエラーとしてメインプロセスの例外になる）
+  process.stdin?.on('error', (err) => logger.warn(err));
+
   const write = async (msg: string) =>
     new Promise<void>((resolve) => {
       if (process.stdin) process.stdin.write(`${msg}\n`, () => resolve());
@@ -116,11 +138,14 @@ export const interactiveProcess = (
   beforeKillTimeout = 1000,
   env: NodeJS.ProcessEnv | undefined = undefined
 ): ChildProcessPromise => {
-  const child = spawn(process.path, args, {
-    cwd: cwd?.path,
-    env,
-    stdio: ['pipe', onout ? 'pipe' : 'ignore', onerr ? 'pipe' : 'ignore'],
-  });
+  const child = safeExec(() =>
+    spawn(process.path, args, {
+      cwd: cwd?.path,
+      env,
+      stdio: ['pipe', onout ? 'pipe' : 'ignore', onerr ? 'pipe' : 'ignore'],
+    })
+  );
+  if (isError(child)) return failedProcess(child);
 
   if (onout) {
     child.stdout?.setEncoding('utf-8');
@@ -157,8 +182,7 @@ export function execProcess(
   args: string[],
   cwd: Path | undefined = undefined
 ): ChildProcessPromise {
-  const child = spawn(process.path, args, {
-    cwd: cwd?.path,
-  });
+  const child = safeExec(() => spawn(process.path, args, { cwd: cwd?.path }));
+  if (isError(child)) return failedProcess(child);
   return promissifyProcess(child, process, args);
 }
