@@ -1,6 +1,5 @@
 import { ChildProcess, spawn } from 'child_process';
-import { ErrorMessage } from 'app/src-electron/schema/error';
-import { Failable } from 'app/src-electron/util/error/failable';
+import { ErrorMessage, Failable } from 'app/src-electron/schema/error';
 import { onQuit } from '../../lifecycle/lifecycle';
 import { errorMessage } from '../error/construct';
 import { fromRuntimeError, isError } from '../error/error';

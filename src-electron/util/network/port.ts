@@ -6,10 +6,8 @@ import { ignoreError } from '../error/ignore';
 /** ポートが使用中か確認する */
 export async function portInUse(port: number): Promise<boolean> {
   const p = new Promise<boolean>((resolve) => {
-    const server = createServer((socket) => {
-      socket.write('Echo server\r\n');
-      socket.pipe(socket);
-    });
+    // 待ち受けられるかだけを確かめるため，接続を受け付けても何もしない
+    const server = createServer();
 
     server.on('error', () => {
       resolve(true);

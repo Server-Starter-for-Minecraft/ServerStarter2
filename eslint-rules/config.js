@@ -595,7 +595,7 @@ export const SAFE_EXTERNAL_APIS = [
   },
   {
     declarationFile: /\/@types\/node\/fs\.d\.ts$/,
-    names: ['isDirectory', 'isFile'],
+    names: ['isDirectory'],
     reason: '取得済みのファイルの情報（Stats）の判定のみ',
   },
   {
