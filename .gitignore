@@ -55,3 +55,6 @@ work/
 # Quasar config compile cache
 /quasar.config.*.temporary.compiled*
 /.vitest
+
+# lint の設定のテスト（eslint-rules/importCycle.test.js）が一時的に作るフォルダ
+src-electron/util/lintCycleTest-*/

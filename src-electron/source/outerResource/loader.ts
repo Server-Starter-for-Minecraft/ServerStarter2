@@ -193,7 +193,7 @@ export class OuterResource<W, R> {
     const hash = await sourceData.hash('sha1');
     const cachePath = this.cacheDir.child('assets', `${hash}${ext}`);
     if (await cachePath.exists()) {
-      const cached = await cachePath.read();
+      const cached = await BytesData.fromPath(cachePath);
       if (isValid(cached)) return cached.encodeURI(mimeType);
       // 読み込めないキャッシュは，取得し直して上書きする
       loggers().loadImage({ url: url.href }).warn(cached);

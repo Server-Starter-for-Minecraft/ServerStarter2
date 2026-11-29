@@ -27,7 +27,7 @@ class ZipHandler {
   private async getfiles(
     path: Path
   ): Promise<Failable<Record<string, ZipEntry>>> {
-    const data = await path.read();
+    const data = await BytesData.fromPath(path);
     if (isError(data)) return data;
     const zipData = await safeExecAsync(async () =>
       JSZip.loadAsync(new Uint8Array(data.data), {

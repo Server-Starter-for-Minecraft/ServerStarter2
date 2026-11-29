@@ -95,7 +95,7 @@ export async function loadCustomMap(
 
     // /icon.pngを読み込み
     const iconPath = path.child('icon.png');
-    const iconData = await iconPath.read();
+    const iconData = await BytesData.fromPath(iconPath);
     icon = isValid(iconData)
       ? iconData
       : ignoreError(iconData, 'アイコンが無いワールドはアイコンなしで取り込む');

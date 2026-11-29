@@ -62,7 +62,7 @@ async function read(): Promise<Failable<SystemSettings>> {
   // ファイルが無い場合（初回起動など）は既定値で始める
   if (!(await settingPath.exists())) return deepcopy(DEFAULT_SYSTEM_SETTINGS);
 
-  const encrypted = await settingPath.read();
+  const encrypted = await BytesData.fromPath(settingPath);
   if (isError(encrypted)) return encrypted;
   // 復号してパース
   const decrypted = safeExec((): unknown =>

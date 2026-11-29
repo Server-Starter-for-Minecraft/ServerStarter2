@@ -3,7 +3,7 @@
  */
 import { z } from 'zod';
 import { ImageURI, Timestamp } from './brands';
-import { WorldID } from './world';
+import type { WorldID } from './world';
 
 /** ワールドに保存されたmod/plugin/datapackのデータを表す */
 export type WorldFileData<T extends Record<string, unknown>> = T & {

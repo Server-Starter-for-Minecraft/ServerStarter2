@@ -9,7 +9,7 @@ import { Path } from '../util/binary/path';
 import { electron } from '../util/electron/runtime';
 import { isError, isValid } from '../util/error/error';
 import { InfinitMap } from '../util/helper/infinitMap';
-import { isValidIP } from '../util/network/ip';
+import { isValidIP } from '../util/network/ipFormat';
 import { randomInt } from '../util/random/random';
 
 const TIME_FORMAT = 'YYYY-MM-DD HH:mm:ss.SSS';

@@ -23,6 +23,7 @@ import {
   FAILABLE_HANDLERS,
   FRONTEND_FILES,
   FRONTEND_LAYERS,
+  IMPORT_CYCLE_OPTIONS,
   LINT_EXCEPTIONS,
   MOCKABLE_BOUNDARIES,
   RESTRICTED_BUILTIN_MODULES,
@@ -224,6 +225,21 @@ const baseConfig = tseslint.config(
         'error',
         { blockingModules: BLOCKING_MODULES },
       ],
+    },
+  },
+
+  // ---- モジュールの読み込み（バンドルしたメインプロセスの初期化を止めない） ----
+  // テスト・Bun のスクリプトはネイティブの ES Module として動くため，バンドル後にだけ起きる問題はテストで検出できない。
+  // テストはバンドルしないため対象外とする（in-source テストは各ルールの中・依存のたどり方で対象外としている）
+  // （src-public はバックエンドからも読み込まれバンドルされるため，あわせて対象とする）
+  {
+    files: [...BACKEND_FILES, ...SHARED_FILES],
+    ignores: TEST_FILES,
+    rules: {
+      // トップレベルの await を禁止する（理由は eslint-rules/rules/no-top-level-await.js を参照）
+      'serverstarter/no-top-level-await': 'error',
+      // 実行時の循環 import を禁止する（設定の理由は eslint-rules/config.js の IMPORT_CYCLE_OPTIONS を参照）
+      'import-x/no-cycle': ['error', IMPORT_CYCLE_OPTIONS],
     },
   },
 
@@ -485,6 +501,10 @@ const baseConfig = tseslint.config(
 
     settings: {
       'import-x/resolver-next': [createTypeScriptImportResolver()],
+      // 依存先のファイルを解析する対象の拡張子と，その解析に使うパーサー
+      // （import-x/no-cycle が依存をたどるのに使う。指定しないと .ts の依存先を解析できず，循環を検出できない）
+      'import-x/extensions': ['.ts', '.js'],
+      'import-x/parsers': { '@typescript-eslint/parser': ['.ts'] },
     },
 
     languageOptions: {

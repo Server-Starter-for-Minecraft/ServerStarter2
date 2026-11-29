@@ -9,6 +9,7 @@ import noInternalMock from './rules/no-internal-mock.js';
 import noRestrictedApi from './rules/no-restricted-api.js';
 import noRestrictedModule from './rules/no-restricted-module.js';
 import noSilentError from './rules/no-silent-error.js';
+import noTopLevelAwait from './rules/no-top-level-await.js';
 import noUnsafeThrowingCall from './rules/no-unsafe-throwing-call.js';
 
 /**
@@ -42,6 +43,7 @@ const rules = {
   'no-restricted-api': noRestrictedApi,
   'no-restricted-module': noRestrictedModule,
   'no-silent-error': noSilentError,
+  'no-top-level-await': noTopLevelAwait,
   'no-unsafe-throwing-call': noUnsafeThrowingCall,
 };
 
