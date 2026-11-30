@@ -6,7 +6,7 @@ import { ImageURI } from 'app/src-electron/schema/brands';
 import { isError, isValid } from 'app/src-electron/util/error/error';
 import { electron } from '../electron/runtime';
 import { errorMessage } from '../error/construct';
-import { Failable, safeExecAsync } from '../error/failable';
+import { Failable, safeExec, safeExecAsync } from '../error/failable';
 import { utilLoggers } from '../utilLogger';
 import { asBrand } from '../zod/brand';
 import { decodeJson, decodeText } from './decode';
@@ -59,18 +59,24 @@ export class BytesData {
         statusText: res.statusText,
       });
     }
-    const buffer = await safeExecAsync(async () => res.arrayBuffer());
+    const buffer = await safeExecAsync(async () =>
+      Buffer.from(await res.arrayBuffer())
+    );
     if (isError(buffer)) {
       logger.error(buffer);
       return buffer;
     }
-    const result = new BytesData(Buffer.from(buffer));
+    const result = new BytesData(buffer);
 
     if (hash === undefined) {
       logger.trace('success');
       return result;
     }
     const calcHash = await result.hash(hash.type);
+    if (isError(calcHash)) {
+      logger.error(calcHash);
+      return calcHash;
+    }
     if (hash.value === calcHash) {
       logger.trace('success');
       return result;
@@ -108,6 +114,10 @@ export class BytesData {
     }
 
     const calcHash = await data.hash(hash.type);
+    if (isError(calcHash)) {
+      logger.error(calcHash);
+      return calcHash;
+    }
     if (hash.value === calcHash) {
       logger.trace('success');
       return data;
@@ -123,12 +133,16 @@ export class BytesData {
 
   /** utf-8の形式でByteDataに変換 */
   static async fromText(text: string): Promise<Failable<BytesData>> {
-    return new BytesData(Buffer.from(new TextEncoder().encode(text)));
+    const buffer = safeExec(() => Buffer.from(new TextEncoder().encode(text)));
+    if (isError(buffer)) return buffer;
+    return new BytesData(buffer);
   }
 
   /** base64の形式でByteDataに変換 */
   static async fromBase64(base64: string): Promise<Failable<BytesData>> {
-    return new BytesData(Buffer.from(base64, 'base64'));
+    const buffer = safeExec(() => Buffer.from(base64, 'base64'));
+    if (isError(buffer)) return buffer;
+    return new BytesData(buffer);
   }
 
   /** base64の形式でByteDataに変換 */
@@ -268,10 +282,16 @@ export class BytesData {
   //   }
   // }
 
-  async hash(algorithm: 'sha1' | 'sha256' | 'md5') {
-    const sha1 = createHash(algorithm);
-    sha1.update(Uint8Array.from(this.data));
-    return sha1.digest('hex');
+  /**
+   * バイト列のハッシュ値を計算する
+   *
+   * @param algorithm ハッシュのアルゴリズム
+   * @returns ハッシュ値（16進数の文字列）。計算できない場合はエラー
+   */
+  async hash(algorithm: 'sha1' | 'sha256' | 'md5'): Promise<Failable<string>> {
+    return safeExec(() =>
+      createHash(algorithm).update(Uint8Array.from(this.data)).digest('hex')
+    );
   }
 
   /**

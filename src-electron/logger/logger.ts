@@ -11,12 +11,12 @@ import { isError, isValid } from '../util/error/error';
 import { safeExecAsync } from '../util/error/failable';
 import { InfinitMap } from '../util/helper/infinitMap';
 import { isValidIP } from '../util/network/ipFormat';
-import { randomInt } from '../util/random/random';
+import { genUUID } from '../util/random/uuid';
 
 const TIME_FORMAT = 'YYYY-MM-DD HH:mm:ss.SSS';
 const LATEST = 'latest';
 const EXTs = ['.log', '.truncate.log'];
-const TMP_LOG = `tmp_${randomInt(0, 2 ** 31)}`;
+const TMP_LOG = `tmp_${genUUID()}`;
 const ARCHIVE_EXT = '.log.tar.gz';
 
 /**

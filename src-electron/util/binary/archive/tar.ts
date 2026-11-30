@@ -45,9 +45,11 @@ export async function createTar(
       .on('error', (e) => resolve(fromRuntimeError(e)));
   });
   if (isError(result)) return result;
-  return BytesData.fromBuffer(
+  const concatenated = safeExec(() =>
     Buffer.concat(buffers.map((buff) => Uint8Array.from(buff)))
   );
+  if (isError(concatenated)) return concatenated;
+  return BytesData.fromBuffer(concatenated);
 }
 
 export async function decompressTar(

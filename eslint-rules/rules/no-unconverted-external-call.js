@@ -1,7 +1,10 @@
 // @ts-check
-import { ESLintUtils } from '@typescript-eslint/utils';
+import { AST_NODE_TYPES, ESLintUtils } from '@typescript-eslint/utils';
 import ts from 'typescript';
-import { createConverterMatcher } from '../utils/converters.js';
+import {
+  createConverterMatcher,
+  referencedSymbol,
+} from '../utils/converters.js';
 import { createRule } from '../utils/createRule.js';
 import { reportOutsideInSourceTest } from '../utils/scope.js';
 
@@ -112,19 +115,52 @@ export default createRule({
     }
 
     /**
+     * 呼び出される関数の宣言元のファイルと名前を返す
+     *
+     * `f.call(...)`・`f.apply(...)` は，解決したシグネチャが標準ライブラリの call / apply になるため，
+     * 呼び出される関数（`f`）の宣言で判定する（直接の呼び出しと同じ結果にするため）
+     *
+     * @param {import('@typescript-eslint/utils').TSESTree.CallExpression | import('@typescript-eslint/utils').TSESTree.NewExpression} node 呼び出し
+     * @returns {{ file: string; name: string } | undefined} 宣言元のファイルと関数の名前（解決できない場合は undefined）
+     */
+    function callTarget(node) {
+      if (
+        node.type === AST_NODE_TYPES.CallExpression &&
+        node.callee.type === AST_NODE_TYPES.MemberExpression &&
+        node.callee.property.type === AST_NODE_TYPES.Identifier &&
+        ['call', 'apply'].includes(node.callee.property.name)
+      ) {
+        const symbol = referencedSymbol(services, node.callee.object);
+        const declaration = symbol?.declarations?.[0];
+        if (symbol !== undefined && declaration !== undefined) {
+          const file = declaration.getSourceFile().fileName;
+          // 標準ライブラリ以外の関数の call / apply であれば，その関数で判定する
+          if (!STANDARD_LIBRARY.test(file)) {
+            return { file, name: symbol.getName() };
+          }
+        }
+      }
+      const declaration = declarationOf(node);
+      if (declaration === undefined) return undefined;
+      const tsCallee = services.esTreeNodeToTSNodeMap.get(node.callee);
+      return {
+        file: declaration.getSourceFile().fileName,
+        name: nameOf(declaration, tsCallee),
+      };
+    }
+
+    /**
      * 呼び出しを検査する
      *
      * @param {import('@typescript-eslint/utils').TSESTree.CallExpression | import('@typescript-eslint/utils').TSESTree.NewExpression} node 呼び出し
      */
     function check(node) {
-      const declaration = declarationOf(node);
-      if (declaration === undefined) return;
-      const file = declaration.getSourceFile().fileName;
+      const target = callTarget(node);
+      if (target === undefined) return;
+      const { file, name } = target;
       if (!EXTERNAL_DECLARATION.test(file) || STANDARD_LIBRARY.test(file)) {
         return;
       }
-      const tsCallee = services.esTreeNodeToTSNodeMap.get(node.callee);
-      const name = nameOf(declaration, tsCallee);
       const safe = safeApis.some(
         (api) =>
           api.declarationFile.test(file) &&

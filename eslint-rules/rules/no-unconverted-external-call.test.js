@@ -63,6 +63,11 @@ ruleTester.run('no-unconverted-external-call', rule, {
         },
       ],
     },
+    // 自作の関数の call / apply は対象外
+    {
+      code: `${CONVERTER_PRELUDE} const read = (p: string) => p; export const v = read.call(undefined, 'a');`,
+      options,
+    },
     // 呼び出し先の宣言を解決できない呼び出しは対象外（既知の制限）
     {
       code: `${CONVERTER_PRELUDE} declare const unknownModule: any; export const v = unknownModule.read();`,
@@ -87,6 +92,28 @@ ruleTester.run('no-unconverted-external-call', rule, {
     // 変換せずに呼ぶ
     {
       code: `${CONVERTER_PRELUDE} export const f = async () => readFile('a');`,
+      options,
+      errors,
+    },
+    // 戻り値の扱いを変えても（型を付ける・未使用の変数に入れる）変換していないことは変わらない
+    {
+      code: `${CONVERTER_PRELUDE} export const f = () => readFile('a') as unknown;`,
+      options,
+      errors,
+    },
+    {
+      code: `${CONVERTER_PRELUDE} export const f = () => { const unused = readFile('a'); };`,
+      options,
+      errors,
+    },
+    // call / apply を通した呼び出しも，呼び出される関数で判定する
+    {
+      code: `${CONVERTER_PRELUDE} export const f = async () => readFile.call(undefined, 'a');`,
+      options,
+      errors,
+    },
+    {
+      code: `${CONVERTER_PRELUDE} export const f = async () => readFile.apply(undefined, ['a']);`,
       options,
       errors,
     },

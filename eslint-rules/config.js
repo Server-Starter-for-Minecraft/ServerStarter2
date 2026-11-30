@@ -557,8 +557,9 @@ export const SAFE_EXTERNAL_APIS = [
   },
   {
     declarationFile: /\/@types\/node\/buffer(\.buffer)?\.d\.ts$/,
-    names: ['from', 'concat', 'toString'],
-    reason: '型で保証された引数（文字列・バイト列）の変換のみを行う',
+    names: ['toString'],
+    reason:
+      'バイト列を文字列に変換するのみ（Buffer.from・Buffer.concat は範囲外の offset・length で例外を投げるため対象外）',
   },
   {
     declarationFile:
@@ -622,28 +623,10 @@ export const UNCONVERTED_EXTERNAL_CALL_EXCEPTIONS = [
       '起動時に一度だけ Electron の API を読み込む。Electron のメインプロセスで読み込めない場合はアプリが動作できないため，例外で起動を中止する',
   },
   {
-    file: 'src-electron/util/binary/bytesData.ts',
-    functions: ['hash'],
-    reason:
-      'ハッシュのアルゴリズムは型で sha1 / sha256 / md5 に限定しており，ハッシュの作成（createHash）・計算（update・digest）はバイト列に対して例外を投げない',
-  },
-  {
     file: 'src-electron/util/binary/archive/zipFile.ts',
     functions: ['decodeFileName'],
     reason:
-      'JSZip が読み込みの中で呼ぶコールバックであり，例外は JSZip.loadAsync の reject となって safeExecAsync で変換される',
-  },
-  {
-    file: 'src-electron/util/versioning/versionedSchema.ts',
-    functions: ['migrate'],
-    reason:
-      '設定ファイル（JSON）から読み込んだ値のみを複製するため，structuredClone が複製できない値（関数など）を含まない（呼び出し元の safeParse でも safeExec で包んでいる）',
-  },
-  {
-    file: 'src-electron/util/random/random.ts',
-    functions: ['randomInt'],
-    reason:
-      '呼び出し元は定数の範囲（最小値 < 最大値の整数）のみを渡す（前提を randomInt の JSDoc に記載している）',
+      'JSZip が loadAsync の中で呼ぶコールバックのため，ここで投げた例外は loadAsync の reject となり，外側の safeExecAsync で Failable に変換される。ただし no-unconverted-external-call は safeExec などに直接渡した関数の中しか変換済みと判定できず，このようなコールバックを経由した変換を追えないため，例外として登録している',
   },
 ];
 

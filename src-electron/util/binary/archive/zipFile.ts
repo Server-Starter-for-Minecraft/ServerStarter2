@@ -54,11 +54,9 @@ class ZipHandler {
         } else {
           // 壊れた項目は展開に失敗する（reject）ため，Failable に変換する
           const buffer = await safeExecAsync(async () =>
-            v.async('arraybuffer')
+            Buffer.from(await v.async('arraybuffer'))
           );
-          dat = isError(buffer)
-            ? buffer
-            : await BytesData.fromBuffer(Buffer.from(buffer));
+          dat = isError(buffer) ? buffer : await BytesData.fromBuffer(buffer);
         }
         return dat;
       };

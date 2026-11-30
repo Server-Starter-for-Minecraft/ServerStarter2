@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { isError } from '../error/error';
-import { safeExec } from '../error/failable';
+import { Failable, safeExec } from '../error/failable';
 
 /** 設定ファイルにスキーマのバージョンを記録するキー */
 export const SCHEMA_VERSION_KEY = 'schemaVersion';
@@ -69,28 +69,38 @@ export class VersionedSchema<T extends object> {
    * その場合も、最新のスキーマで解釈できる項目は読み込まれる。
    *
    * @param raw 設定ファイルの内容
-   * @returns 最新のスキーマの形式に変換した内容（検証は行わない）
+   * @returns 最新のスキーマの形式に変換した内容（検証は行わない）。複製・変換に失敗した場合はエラー
    */
-  migrate(raw: unknown): RawSettings {
+  migrate(raw: unknown): Failable<RawSettings> {
     // 変換処理が入れ子の値を直接変更しても呼び出し元の値に影響しないよう、複製してから変換する
-    let data: RawSettings = isRawSettings(raw) ? structuredClone(raw) : {};
-    for (let v = this.versionOf(raw); v < this.latestVersion; v++) {
-      data = this.migrations[v](data);
-    }
-    delete data[SCHEMA_VERSION_KEY];
-    return data;
+    // （複製できない値（関数など）を含む場合、structuredClone は例外を投げる）
+    const cloned = isRawSettings(raw)
+      ? safeExec(() => structuredClone(raw))
+      : {};
+    if (isError(cloned)) return cloned;
+    // 変換処理は、想定外の形式の内容を変換しようとした場合などに例外を投げうる
+    const migrated = safeExec(() => {
+      let data: RawSettings = cloned;
+      for (let v = this.versionOf(raw); v < this.latestVersion; v++) {
+        data = this.migrations[v](data);
+      }
+      return data;
+    });
+    if (isError(migrated)) return migrated;
+    delete migrated[SCHEMA_VERSION_KEY];
+    return migrated;
   }
 
   /**
    * 設定ファイルの内容を最新のスキーマに変換して検証する
    *
-   * 変換処理が例外を投げた場合（想定外の形式の内容を変換しようとした場合など）も、検証の失敗として返す。
+   * 変換に失敗した場合（想定外の形式の内容を変換しようとした場合など）も、検証の失敗として返す。
    *
    * @param raw 設定ファイルの内容
    * @returns 検証の結果（zodのsafeParseと同じ形式）
    */
   safeParse(raw: unknown): z.ZodSafeParseResult<T> {
-    const migrated = safeExec(() => this.migrate(raw));
+    const migrated = this.migrate(raw);
     if (isError(migrated)) {
       const reason = JSON.stringify(migrated.arg);
       return {

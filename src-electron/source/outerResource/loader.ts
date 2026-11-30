@@ -191,6 +191,7 @@ export class OuterResource<W, R> {
     const sourceData = await BytesData.fromText(source);
     if (isError(sourceData)) return sourceData;
     const hash = await sourceData.hash('sha1');
+    if (isError(hash)) return hash;
     const cachePath = this.cacheDir.child('assets', `${hash}${ext}`);
     if (await cachePath.exists()) {
       const cached = await BytesData.fromPath(cachePath);
