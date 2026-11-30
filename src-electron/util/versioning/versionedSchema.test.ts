@@ -116,6 +116,20 @@ describe('VersionedSchema', () => {
     expect(result.success).toBe(false);
   });
 
+  test('文字列の項目 `type` の値が "error" でも、変換の失敗とは扱わない', () => {
+    const typed = new VersionedSchema(
+      z.object({ displayName: z.string(), type: z.string() }),
+      [({ name, ...rest }) => ({ ...rest, displayName: name })]
+    );
+
+    const result = typed.safeParse({ name: 'world', type: 'error' });
+
+    expect(result.success && result.data).toEqual({
+      displayName: 'world',
+      type: 'error',
+    });
+  });
+
   test('複製できない値（関数など）を含む内容は、例外ではなく検証の失敗として返す', () => {
     const raw = { name: 'world', callback: () => 1 };
 

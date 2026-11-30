@@ -68,26 +68,29 @@ export class VersionedSchema<T extends object> {
    * 新しいバージョンのServerStarter2で保存された（最新よりも新しいバージョンの）内容は変換せずに返す。
    * その場合も、最新のスキーマで解釈できる項目は読み込まれる。
    *
+   * 設定ファイルの内容は任意のJSONであり、`type: 'error'` の項目を含むとエラー（ErrorMessage）と区別できないため、
+   * 成功した場合の内容は `{ settings }` に包んで返す。
+   *
    * @param raw 設定ファイルの内容
-   * @returns 最新のスキーマの形式に変換した内容（検証は行わない）。複製・変換に失敗した場合はエラー
+   * @returns 最新のスキーマの形式に変換した内容を `settings` に包んだもの（検証は行わない）。複製・変換に失敗した場合はエラー
    */
-  migrate(raw: unknown): Failable<RawSettings> {
+  migrate(raw: unknown): Failable<{ settings: RawSettings }> {
     // 変換処理が入れ子の値を直接変更しても呼び出し元の値に影響しないよう、複製してから変換する
     // （複製できない値（関数など）を含む場合、structuredClone は例外を投げる）
     const cloned = isRawSettings(raw)
-      ? safeExec(() => structuredClone(raw))
-      : {};
+      ? safeExec(() => ({ settings: structuredClone(raw) }))
+      : { settings: {} };
     if (isError(cloned)) return cloned;
     // 変換処理は、想定外の形式の内容を変換しようとした場合などに例外を投げうる
     const migrated = safeExec(() => {
-      let data: RawSettings = cloned;
+      let data: RawSettings = cloned.settings;
       for (let v = this.versionOf(raw); v < this.latestVersion; v++) {
         data = this.migrations[v](data);
       }
-      return data;
+      return { settings: data };
     });
     if (isError(migrated)) return migrated;
-    delete migrated[SCHEMA_VERSION_KEY];
+    delete migrated.settings[SCHEMA_VERSION_KEY];
     return migrated;
   }
 
@@ -116,7 +119,7 @@ export class VersionedSchema<T extends object> {
         ]) as z.ZodError<T>,
       };
     }
-    return this.schema.safeParse(migrated);
+    return this.schema.safeParse(migrated.settings);
   }
 
   /**
