@@ -68,6 +68,11 @@ ruleTester.run('no-unconverted-external-call', rule, {
       code: `${CONVERTER_PRELUDE} const read = (p: string) => p; export const v = read.call(undefined, 'a');`,
       options,
     },
+    // bind で引数を部分適用した関数は，宣言が標準ライブラリになるため検出しない（既知の制限）
+    {
+      code: `${CONVERTER_PRELUDE} export const f = async () => readFile.bind(undefined, 'a')();`,
+      options,
+    },
     // 呼び出し先の宣言を解決できない呼び出しは対象外（既知の制限）
     {
       code: `${CONVERTER_PRELUDE} declare const unknownModule: any; export const v = unknownModule.read();`,
@@ -114,6 +119,18 @@ ruleTester.run('no-unconverted-external-call', rule, {
     },
     {
       code: `${CONVERTER_PRELUDE} export const f = async () => readFile.apply(undefined, ['a']);`,
+      options,
+      errors,
+    },
+    // 変数に入れた外部モジュールの関数の call も，呼び出される関数で判定する
+    {
+      code: `${CONVERTER_PRELUDE} const r = readFile; export const f = async () => r.call(undefined, 'a');`,
+      options,
+      errors,
+    },
+    // bind で this だけを束縛した関数は，元の関数の型のまま呼ばれる
+    {
+      code: `${CONVERTER_PRELUDE} export const f = async () => readFile.bind(undefined)('a');`,
       options,
       errors,
     },

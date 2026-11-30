@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { z } from 'zod';
+import { isError } from '../error/error';
 import { SCHEMA_VERSION_KEY, VersionedSchema } from './versionedSchema';
 
 /**
@@ -113,5 +114,18 @@ describe('VersionedSchema', () => {
     const result = nested.safeParse({ inner: null });
 
     expect(result.success).toBe(false);
+  });
+
+  test('複製できない値（関数など）を含む内容は、例外ではなく検証の失敗として返す', () => {
+    const raw = { name: 'world', callback: () => 1 };
+
+    expect(isError(settingsSchema.migrate(raw))).toBe(true);
+    const result = settingsSchema.safeParse(raw);
+    expect(result.success).toBe(false);
+    expect(result.error?.message).toContain('Failed to migrate settings');
+    // 失敗時に例外を投げる版は、同じ基準で失敗を判定する
+    expect(() => settingsSchema.parse(raw)).toThrow(
+      'Failed to migrate settings'
+    );
   });
 });

@@ -1,10 +1,7 @@
 // @ts-check
 import { AST_NODE_TYPES, ESLintUtils } from '@typescript-eslint/utils';
 import ts from 'typescript';
-import {
-  createConverterMatcher,
-  referencedSymbol,
-} from '../utils/converters.js';
+import { createConverterMatcher } from '../utils/converters.js';
 import { createRule } from '../utils/createRule.js';
 import { reportOutsideInSourceTest } from '../utils/scope.js';
 
@@ -26,6 +23,7 @@ import { reportOutsideInSourceTest } from '../utils/scope.js';
  * - 呼び出し先の宣言を解決できない呼び出し（any の値・型定義の無いモジュール）
  * - 関数を呼ばずに値として渡すこと（`paths.map(fs.stat)` など）
  * - getter・setter・`for await` による外部の非同期イテレーターの消費・タグ付きテンプレート
+ * - `bind` で引数を部分適用した関数の呼び出し・`Reflect.apply` による呼び出し（宣言が標準ライブラリになる）
  *
  * 対象のファイルは eslint.config.js で指定する（現在は util のみ。MODULE_IMPORT_EXCEPTIONS で外部パッケージを
  * 直接扱っているロガー・Git の操作などは対象外）
@@ -124,29 +122,30 @@ export default createRule({
      * @returns {{ file: string; name: string } | undefined} 宣言元のファイルと関数の名前（解決できない場合は undefined）
      */
     function callTarget(node) {
-      if (
-        node.type === AST_NODE_TYPES.CallExpression &&
-        node.callee.type === AST_NODE_TYPES.MemberExpression &&
-        node.callee.property.type === AST_NODE_TYPES.Identifier &&
-        ['call', 'apply'].includes(node.callee.property.name)
-      ) {
-        const symbol = referencedSymbol(services, node.callee.object);
-        const declaration = symbol?.declarations?.[0];
-        if (symbol !== undefined && declaration !== undefined) {
-          const file = declaration.getSourceFile().fileName;
-          // 標準ライブラリ以外の関数の call / apply であれば，その関数で判定する
-          if (!STANDARD_LIBRARY.test(file)) {
-            return { file, name: symbol.getName() };
-          }
-        }
-      }
       const declaration = declarationOf(node);
       if (declaration === undefined) return undefined;
+      const file = declaration.getSourceFile().fileName;
       const tsCallee = services.esTreeNodeToTSNodeMap.get(node.callee);
-      return {
-        file: declaration.getSourceFile().fileName,
-        name: nameOf(declaration, tsCallee),
-      };
+      const name = nameOf(declaration, tsCallee);
+      // 標準ライブラリの Function の call / apply の場合のみ，呼び出される関数の型から宣言を求める
+      // （名前が call / apply の外部モジュールのメソッドは，そのまま判定する。変数に入れた関数も型で解決できる）
+      if (
+        STANDARD_LIBRARY.test(file) &&
+        ['call', 'apply'].includes(name) &&
+        node.callee.type === AST_NODE_TYPES.MemberExpression
+      ) {
+        const tsObject = services.esTreeNodeToTSNodeMap.get(node.callee.object);
+        const target = checker
+          .getTypeAtLocation(tsObject)
+          .getCallSignatures()[0]?.declaration;
+        if (target !== undefined && !ts.isJSDocSignature(target)) {
+          return {
+            file: target.getSourceFile().fileName,
+            name: nameOf(target, tsObject),
+          };
+        }
+      }
+      return { file, name };
     }
 
     /**
