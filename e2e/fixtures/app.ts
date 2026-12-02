@@ -101,10 +101,31 @@ export class AppSession {
   /**
    * 利用者がウィンドウを閉じたときと同じ経路でアプリを終了する
    *
-   * 時間内に終了しない場合は，プロセスを強制終了したうえで失敗させる（終了処理の退行を見逃さないため）
+   * 終了を求める操作に失敗した場合や，時間内に終了しない場合は，プロセスを強制終了したうえで失敗させる
+   * （終了処理の退行を見逃さないため。強制終了にも失敗した場合は，両方の失敗を伝える）
    */
   async close() {
     if (this.exited) return;
+    const error = await this.requestClose().then(
+      () => undefined,
+      (e: unknown) => e
+    );
+    if (error === undefined) return;
+    const errors: unknown[] = [error];
+    await killProcessTree(this.pid, this.userDataDir).catch((e: unknown) =>
+      errors.push(e)
+    );
+    throw errors.length === 1
+      ? error
+      : new AggregateError(errors, errors.map(String).join(' / '));
+  }
+
+  /**
+   * すべてのウィンドウを閉じ，アプリが終了するまで待つ
+   *
+   * @throws 時間内に終了しなかった場合
+   */
+  private async requestClose() {
     await this.app.evaluate(({ BrowserWindow }) => {
       for (const window of BrowserWindow.getAllWindows()) window.close();
     });
@@ -115,31 +136,134 @@ export class AppSession {
       ),
     ]);
     if (timedOut) {
-      await killProcessTree(this.pid);
       throw new Error(
-        `アプリが ${CLOSE_TIMEOUT / 1000} 秒以内に終了しなかったため，強制終了しました`
+        `アプリが ${CLOSE_TIMEOUT / 1000} 秒以内に終了しなかったため，強制終了します`
       );
     }
   }
 }
 
+/** 強制終了したプロセスが終了するまで待つ時間 */
+const KILL_TIMEOUT = 30_000;
+
 /**
- * プロセスとその子プロセス（Minecraft サーバーの Java など）を強制終了する
+ * 強制終了しても終了を確認できなかったプロセスが使っていた userData
+ *
+ * プロセスがファイルを握ったまま削除・退避すると，中途半端に消えたり，残ったプロセスが書き込み続けたりするため，
+ * テストの後始末で削除・退避しない（次のテストの開始時の削除で，プロセスが残っていれば失敗として表に出る）
+ */
+const occupiedUserDataDirs = new Set<string>();
+
+/**
+ * プロセスとその子孫のプロセス（Minecraft サーバーの Java など）を強制終了し，すべて終了したことを確かめる
  *
  * @param pid 終了するプロセスの ID
+ * @param userDataDir そのプロセスが使っている userData（終了を確認できなければ，後始末で削除・退避しない）
+ * @throws 時間内に終了を確認できなかった場合
  */
-async function killProcessTree(pid: number | undefined) {
+async function killProcessTree(pid: number | undefined, userDataDir: string) {
   if (pid === undefined) return;
+  // 親が終了すると子孫を辿れなくなるため，強制終了の前に一覧を取る
+  const descendants = await listDescendants(pid).then(
+    (pids) => ({ pids, error: undefined }),
+    (e: unknown) => ({ pids: [], error: e })
+  );
+  const targets = [pid, ...descendants.pids];
   if (process.platform === 'win32') {
-    await promisify(execFile)('taskkill', ['/pid', `${pid}`, '/T', '/F']).catch(
-      () => undefined
-    );
+    // 親が先に終了していると /T では辿れない（子の親 ID が終了した親のまま残る）ため，一覧したプロセスをそれぞれ指定する。
+    // 終了済みのプロセスを含むと失敗するため，taskkill の結果ではなく，下で実際に終了したかを確かめる
+    await promisify(execFile)('taskkill', [
+      '/F',
+      '/T',
+      ...targets.flatMap((target) => ['/PID', `${target}`]),
+    ]).catch(() => undefined);
   } else {
-    try {
-      process.kill(-pid, 'SIGKILL');
-    } catch {
-      // すでに終了している場合は何もしない
+    for (const target of targets) {
+      try {
+        process.kill(target, 'SIGKILL');
+      } catch {
+        // すでに終了している場合は何もしない（終了したかは下で確かめる）
+      }
     }
+  }
+  const remaining = await waitForExit(targets, KILL_TIMEOUT);
+  if (remaining.length > 0 || descendants.error !== undefined) {
+    occupiedUserDataDirs.add(userDataDir);
+    const reason =
+      remaining.length > 0
+        ? `強制終了したプロセスが ${KILL_TIMEOUT / 1000} 秒以内に終了しませんでした（PID: ${remaining.join(', ')}）`
+        : `子孫のプロセスを一覧できず，終了を確認できませんでした（${String(descendants.error)}）`;
+    throw new Error(`${reason}。${userDataDir} は削除・退避せずに残します`);
+  }
+}
+
+/**
+ * プロセスの子孫のプロセスの ID を一覧する
+ *
+ * @param pid 親のプロセスの ID
+ * @returns 子孫のプロセスの ID
+ */
+async function listDescendants(pid: number) {
+  const { stdout } =
+    process.platform === 'win32'
+      ? await promisify(execFile)('powershell', [
+          '-NoProfile',
+          '-Command',
+          'Get-CimInstance Win32_Process | ForEach-Object { "$($_.ProcessId) $($_.ParentProcessId)" }',
+        ])
+      : await promisify(execFile)('ps', ['-A', '-o', 'pid=,ppid=']);
+  const children = new Map<number, number[]>();
+  for (const line of stdout.split('\n')) {
+    const [child, parent] = line.trim().split(/\s+/).map(Number);
+    if (!Number.isInteger(child) || !Number.isInteger(parent)) continue;
+    children.set(parent, [...(children.get(parent) ?? []), child]);
+  }
+  const result: number[] = [];
+  const queue = [pid];
+  for (
+    let current = queue.shift();
+    current !== undefined;
+    current = queue.shift()
+  ) {
+    for (const child of children.get(current) ?? []) {
+      // ID の再利用で親子関係が循環していても止まるよう，一度見たプロセスは辿らない
+      if (child === pid || result.includes(child)) continue;
+      result.push(child);
+      queue.push(child);
+    }
+  }
+  return result;
+}
+
+/**
+ * プロセスが終了するまで待つ
+ *
+ * @param pids プロセスの ID
+ * @param timeout 待つ時間
+ * @returns 時間内に終了しなかったプロセスの ID
+ */
+async function waitForExit(pids: number[], timeout: number) {
+  const deadline = Date.now() + timeout;
+  let alive = pids.filter(isAlive);
+  while (alive.length > 0 && Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    alive = alive.filter(isAlive);
+  }
+  return alive;
+}
+
+/**
+ * プロセスが動いているか
+ *
+ * @param pid プロセスの ID
+ * @returns 動いていれば true（権限が無く確かめられない場合も，動いているものとして扱う）
+ */
+function isAlive(pid: number) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (e) {
+    return e instanceof Error && 'code' in e && e.code === 'EPERM';
   }
 }
 
@@ -248,7 +372,11 @@ async function launch(
     session = new AppSession(app, page, userDataDir);
   } catch (e) {
     // 後始末の対象に登録する前に失敗した場合は，ここでアプリを終了させる
-    await killProcessTree(app.process().pid);
+    await killProcessTree(app.process().pid, userDataDir).catch(
+      (killError: unknown) => {
+        throw new AggregateError([e, killError], String(e));
+      }
+    );
     throw e;
   }
   // 以降の起動準備が失敗しても，フィクスチャの後始末でアプリを終了できるようにする
@@ -283,6 +411,13 @@ export const test = base.extend<AppFixtures>({
     const dir = await createUserDataDir();
     await use(dir);
     await attachLog(dir, testInfo);
+    if (occupiedUserDataDirs.delete(dir)) {
+      testInfo.annotations.push({
+        type: 'userData',
+        description: `終了を確認できないプロセスがあるため，${dir} を削除・退避せずに残しました`,
+      });
+      return;
+    }
     if (testInfo.status === testInfo.expectedStatus) {
       await removeUserDataDir(dir);
     } else {
@@ -316,19 +451,18 @@ export const test = base.extend<AppFixtures>({
      */
     const finish = async (session: AppSession, index: number) => {
       if (session.exited) return;
-      // 記録の保存に失敗してもアプリは必ず終了させ，そのうえで保存の失敗を伝える
-      const traceError = await session.app
+      // 記録の保存・終了・強制終了のどれが失敗しても，アプリの終了を試みたうえで，すべての失敗を伝える
+      const errors: unknown[] = [];
+      await session.app
         .context()
         .tracing.stop({ path: testInfo.outputPath(`trace-${index}.zip`) })
-        .then(
-          () => undefined,
-          (e: unknown) => e
-        );
-      await session.close().catch(async (e: unknown) => {
-        await killProcessTree(session.pid);
-        throw e;
-      });
-      if (traceError !== undefined) throw traceError;
+        .catch((e: unknown) => errors.push(e));
+      // 終了に失敗した場合の強制終了は close の中で済ませている
+      await session.close().catch((e: unknown) => errors.push(e));
+      if (errors.length === 1) throw errors[0];
+      if (errors.length > 1) {
+        throw new AggregateError(errors, errors.map(String).join(' / '));
+      }
     };
 
     await use(async (options = {}) => {
