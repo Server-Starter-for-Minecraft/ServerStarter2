@@ -13,24 +13,28 @@ import {
   type Page,
   type TestInfo,
 } from '@playwright/test';
-import { type ChildProcess, execFile } from 'node:child_process';
+import type { ChildProcess } from 'node:child_process';
 import { mkdir, readFile, rename, rm, symlink, unlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { promisify } from 'node:util';
 import { FirstLaunch } from '../pages/FirstLaunch';
 import { MainLayout } from '../pages/MainLayout';
 import {
   assertNoLeftoverProcesses,
+  confirmTreeExited,
   hasLeftoverProcesses,
-  isAlive,
+  identifyProcess,
+  killProcessTree,
+  protectUserData,
   recordLeftoverProcesses,
+  releaseUserData,
+  snapshotProcessTree,
 } from './leftoverProcesses';
 import { installNativeStubs } from './nativeStubs';
 import { appExecutablePath, sharedCacheDir } from './paths';
 
 /**
- * 画面の大きさ（スクリーンショットを実行環境の画面解像度に左右されないよう固定する）
+ * 画面の大きさ（実行環境の画面解像度に左右されないよう固定する）
  *
  * タブの名前は幅の広い画面（Quasar の lg 以上）でのみ表示されるため，利用者に見える名前で操作できるよう lg の幅にする
  */
@@ -73,6 +77,10 @@ export class AppSession {
   private readonly process: ChildProcess;
   /** アプリのプロセスが終了したときに解決される */
   private readonly exitedPromise: Promise<void>;
+  /** 終了処理（2 回目以降の `close` は同じ結果を返す。後で起動した別のアプリの記録を，このアプリの記録として扱わないため） */
+  private closing: Promise<void> | undefined;
+  /** アプリの終了を検知した時刻（終了済みのアプリの ID が再利用されても，その後に作られたプロセスを子孫とみなさないため） */
+  private exitedAt: number | undefined;
 
   constructor(
     /** Electron のアプリ（メインプロセスの操作に使う） */
@@ -85,7 +93,10 @@ export class AppSession {
     this.process = app.process();
     this.exitedPromise = new Promise<void>((resolve) => {
       if (this.exited) resolve();
-      this.process.once('exit', () => resolve());
+      this.process.once('exit', () => {
+        this.exitedAt = Date.now();
+        resolve();
+      });
     });
   }
 
@@ -108,18 +119,62 @@ export class AppSession {
    * 利用者がウィンドウを閉じたときと同じ経路でアプリを終了する
    *
    * 終了を求める操作に失敗した場合や，時間内に終了しない場合は，プロセスを強制終了したうえで失敗させる
-   * （終了処理の退行を見逃さないため。強制終了にも失敗した場合は，両方の失敗を伝える）
+   * （終了処理の退行を見逃さないため。強制終了にも失敗した場合は，両方の失敗を伝える）。
+   * 終了を確認できた場合だけ，userData を使うプロセスの記録を消す
    */
   async close() {
-    if (this.exited) return;
+    this.closing ??= this.closeOnce();
+    return this.closing;
+  }
+
+  /** `close` の本体 */
+  private async closeOnce() {
+    if (this.exited) {
+      // 起動の準備中に終了していた場合など，終了のイベントを受け取れず終了の時刻が分からないこともある（その場合は ID の再利用の判定だけに頼る）
+      // アプリが自ら終了した場合も，残った子孫のプロセス（サーバーの Java など）を終了させ，終了を確かめてから記録を消す
+      await killProcessTree(this.pid, this.userDataDir, this.exitedAt);
+      return;
+    }
+    // 終了後に子孫のプロセス（サーバーの Java など）も終了したことを確かめるため，終了させる前に一覧しておく。
+    // 一覧できなくてもアプリは終了させる（一覧の失敗でアプリが残ると，以降のテストがすべて失敗するため）
+    const snapshot =
+      this.pid === undefined
+        ? { tree: [], error: undefined }
+        : await snapshotProcessTree(this.pid, this.userDataDir).then(
+            (tree) => ({ tree, error: undefined }),
+            (e: unknown) => ({ tree: undefined, error: e })
+          );
     const error = await this.requestClose().then(
       () => undefined,
       (e: unknown) => e
     );
-    if (error === undefined) return;
+    if (error === undefined) {
+      if (snapshot.tree === undefined) {
+        // 一覧できなかった場合は，終了したアプリの記録から子孫を辿って確かめる（辿れなければ記録を残して失敗する）
+        await killProcessTree(this.pid, this.userDataDir, this.exitedAt).catch(
+          (e: unknown) => {
+            throw new AggregateError([snapshot.error, e], String(e));
+          }
+        );
+        return;
+      }
+      // 終了したアプリ自体には，終了を検知した時刻を付ける（その後に ID を再利用したプロセスの子を子孫とみなさないため）
+      const tree = snapshot.tree.map((p) =>
+        p.pid === this.pid ? { ...p, exited: this.exitedAt } : p
+      );
+      await confirmTreeExited(tree, this.userDataDir);
+      return;
+    }
     const errors: unknown[] = [error];
-    await killProcessTree(this.pid, this.userDataDir).catch((e: unknown) =>
-      errors.push(e)
+    // 終了の要求が時間切れになった直後に終了していることもあるため，分かっていれば終了の時刻も渡す
+    await killProcessTree(this.pid, this.userDataDir, this.exitedAt).catch(
+      (e: unknown) => {
+        // 終了させる前の一覧にも失敗していれば，その理由も伝える
+        if (snapshot.error !== undefined) errors.push(snapshot.error);
+        errors.push(e);
+        // 子孫を辿れなくても，起動したアプリ自体は確実に終了させる（handle で終了させるため，ID の再利用の影響を受けない）
+        this.process.kill('SIGKILL');
+      }
     );
     throw errors.length === 1
       ? error
@@ -147,110 +202,6 @@ export class AppSession {
       );
     }
   }
-}
-
-/** 強制終了したプロセスが終了するまで待つ時間 */
-const KILL_TIMEOUT = 30_000;
-
-/**
- * プロセスとその子孫のプロセス（Minecraft サーバーの Java など）を強制終了し，すべて終了したことを確かめる
- *
- * @param pid 終了するプロセスの ID
- * @param userDataDir そのプロセスが使っている userData（終了を確認できなければ，後始末で削除・退避しない）
- * @throws 時間内に終了を確認できなかった場合
- */
-async function killProcessTree(pid: number | undefined, userDataDir: string) {
-  if (pid === undefined) return;
-  // 親が終了すると子孫を辿れなくなるため，強制終了の前に一覧を取る
-  const descendants = await listDescendants(pid).then(
-    (pids) => ({ pids, error: undefined }),
-    (e: unknown) => ({ pids: [], error: e })
-  );
-  const targets = [pid, ...descendants.pids];
-  if (process.platform === 'win32') {
-    // 親が先に終了していると /T では辿れない（子の親 ID が終了した親のまま残る）ため，一覧したプロセスをそれぞれ指定する。
-    // 終了済みのプロセスを含むと失敗するため，taskkill の結果ではなく，下で実際に終了したかを確かめる
-    await promisify(execFile)('taskkill', [
-      '/F',
-      '/T',
-      ...targets.flatMap((target) => ['/PID', `${target}`]),
-    ]).catch(() => undefined);
-  } else {
-    for (const target of targets) {
-      try {
-        process.kill(target, 'SIGKILL');
-      } catch {
-        // すでに終了している場合は何もしない（終了したかは下で確かめる）
-      }
-    }
-  }
-  const remaining = await waitForExit(targets, KILL_TIMEOUT);
-  if (remaining.length > 0 || descendants.error !== undefined) {
-    await recordLeftoverProcesses(userDataDir, {
-      pids: remaining,
-      unknownDescendants: descendants.error !== undefined,
-    });
-    const reason =
-      remaining.length > 0
-        ? `強制終了したプロセスが ${KILL_TIMEOUT / 1000} 秒以内に終了しませんでした（PID: ${remaining.join(', ')}）`
-        : `子孫のプロセスを一覧できず，終了を確認できませんでした（${String(descendants.error)}）`;
-    throw new Error(`${reason}。${userDataDir} は削除・退避せずに残します`);
-  }
-}
-
-/**
- * プロセスの子孫のプロセスの ID を一覧する
- *
- * @param pid 親のプロセスの ID
- * @returns 子孫のプロセスの ID
- */
-async function listDescendants(pid: number) {
-  const { stdout } =
-    process.platform === 'win32'
-      ? await promisify(execFile)('powershell', [
-          '-NoProfile',
-          '-Command',
-          'Get-CimInstance Win32_Process | ForEach-Object { "$($_.ProcessId) $($_.ParentProcessId)" }',
-        ])
-      : await promisify(execFile)('ps', ['-A', '-o', 'pid=,ppid=']);
-  const children = new Map<number, number[]>();
-  for (const line of stdout.split('\n')) {
-    const [child, parent] = line.trim().split(/\s+/).map(Number);
-    if (!Number.isInteger(child) || !Number.isInteger(parent)) continue;
-    children.set(parent, [...(children.get(parent) ?? []), child]);
-  }
-  const result: number[] = [];
-  const queue = [pid];
-  for (
-    let current = queue.shift();
-    current !== undefined;
-    current = queue.shift()
-  ) {
-    for (const child of children.get(current) ?? []) {
-      // ID の再利用で親子関係が循環していても止まるよう，一度見たプロセスは辿らない
-      if (child === pid || result.includes(child)) continue;
-      result.push(child);
-      queue.push(child);
-    }
-  }
-  return result;
-}
-
-/**
- * プロセスが終了するまで待つ
- *
- * @param pids プロセスの ID
- * @param timeout 待つ時間
- * @returns 時間内に終了しなかったプロセスの ID
- */
-async function waitForExit(pids: number[], timeout: number) {
-  const deadline = Date.now() + timeout;
-  let alive = pids.filter(isAlive);
-  while (alive.length > 0 && Date.now() < deadline) {
-    await new Promise((resolve) => setTimeout(resolve, 500));
-    alive = alive.filter(isAlive);
-  }
-  return alive;
 }
 
 /**
@@ -343,14 +294,32 @@ async function launch(
         entry[1] !== undefined && entry[0] !== 'ELECTRON_RUN_AS_NODE'
     )
   );
-  const app = await electron.launch({
-    executablePath: appExecutablePath(),
-    args: [`--user-data-dir=${userDataDir}`, '--lang=ja'],
-    // アップデートの確認・適用は行わない（テスト中にアプリが置き換わらないようにする）
-    env: { ...env, SERVERSTARTER_MODE: 'noupdate' },
-  });
+  // 起動の前に記録を作る（記録できなければ起動しない）。終了を確認するまで記録は消さないため，
+  // 以降の記録の更新に失敗しても，テストが中断されても，後始末や次のテストで userData は削除されない
+  await protectUserData(userDataDir);
+  const app = await electron
+    .launch({
+      executablePath: appExecutablePath(),
+      args: [`--user-data-dir=${userDataDir}`, '--lang=ja'],
+      // アップデートの確認・適用は行わない（テスト中にアプリが置き換わらないようにする）
+      env: { ...env, SERVERSTARTER_MODE: 'noupdate' },
+    })
+    .catch(async (e: unknown) => {
+      // 起動に失敗した場合は，Playwright が起動したプロセスを終了させている（サーバーはまだ起動していない）
+      await releaseUserData(userDataDir);
+      throw e;
+    });
   let session: AppSession;
   try {
+    // 次のテストで，このアプリと，アプリが残した子孫のプロセスの終了を確かめられるよう，記録する
+    const pid = app.process().pid;
+    const root = pid === undefined ? undefined : await identifyProcess(pid);
+    if (root !== undefined) {
+      await recordLeftoverProcesses(userDataDir, {
+        processes: [root],
+        unknownDescendants: true,
+      });
+    }
     // 起動直後（初回起動のダイアログの処理を含む）から操作を記録する
     await app.context().tracing.start({ screenshots: true, snapshots: true });
     await installNativeStubs(app);
@@ -361,6 +330,7 @@ async function launch(
     // 後始末の対象に登録する前に失敗した場合は，ここでアプリを終了させる
     await killProcessTree(app.process().pid, userDataDir).catch(
       (killError: unknown) => {
+        app.process().kill('SIGKILL');
         throw new AggregateError([e, killError], String(e));
       }
     );
@@ -430,21 +400,25 @@ export const test = base.extend<AppFixtures>({
   },
 
   launchApp: async ({ userDataDir }, use, testInfo) => {
-    const sessions: AppSession[] = [];
+    /** 起動したアプリの数（操作の記録 trace-N.zip のファイル名に使う） */
+    let launched = 0;
+    /** 終了させていないアプリ（単一インスタンスのロックがあるため，同時に起動するのは 1 つだけ） */
+    let running: { session: AppSession; index: number } | undefined;
     /**
      * 操作の記録を保存してアプリを終了する
      *
      * 記録はテストの出力先に保存する（成功したテストの出力は playwright.config.ts の preserveOutput で削除される）
      */
     const finish = async (session: AppSession, index: number) => {
-      if (session.exited) return;
       // 記録の保存・終了・強制終了のどれが失敗しても，アプリの終了を試みたうえで，すべての失敗を伝える
       const errors: unknown[] = [];
-      await session.app
-        .context()
-        .tracing.stop({ path: testInfo.outputPath(`trace-${index}.zip`) })
-        .catch((e: unknown) => errors.push(e));
-      // 終了に失敗した場合の強制終了は close の中で済ませている
+      if (!session.exited) {
+        await session.app
+          .context()
+          .tracing.stop({ path: testInfo.outputPath(`trace-${index}.zip`) })
+          .catch((e: unknown) => errors.push(e));
+      }
+      // 終了に失敗した場合の強制終了や，自ら終了したアプリが残したプロセスの確認は close の中で行う
       await session.close().catch((e: unknown) => errors.push(e));
       if (errors.length === 1) throw errors[0];
       if (errors.length > 1) {
@@ -452,13 +426,22 @@ export const test = base.extend<AppFixtures>({
       }
     };
 
+    /** 終了させていないアプリを終了する（終了に失敗しても，同じアプリの終了を 2 度は試みない） */
+    const finishRunning = async () => {
+      const target = running;
+      running = undefined;
+      if (target !== undefined) await finish(target.session, target.index);
+    };
+
     await use(async (options = {}) => {
       // 単一インスタンスのロックがあるため，前のアプリを終了してから起動する
-      for (const [i, session] of sessions.entries()) await finish(session, i);
-      return launch(userDataDir, options, (session) => sessions.push(session));
+      await finishRunning();
+      return launch(userDataDir, options, (session) => {
+        running = { session, index: launched++ };
+      });
     });
 
-    for (const [i, session] of sessions.entries()) await finish(session, i);
+    await finishRunning();
   },
 
   session: async ({ launchApp }, use) => {

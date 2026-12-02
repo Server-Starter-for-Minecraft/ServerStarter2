@@ -5,7 +5,6 @@ import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, test } from '../../fixtures/app';
 import { openedPaths, reserveOpenDialog } from '../../fixtures/nativeStubs';
-import { captureScreen } from '../../fixtures/screenshot';
 import { OthersTab, SystemSettings } from '../../pages/Tabs';
 import { WorldPage } from '../../pages/WorldPage';
 
@@ -13,12 +12,10 @@ test('表示言語を英語に切り替えると，画面が英語で表示さ�
   session,
 }) => {
   await session.layout.openSystemSettings();
-  await captureScreen(session.page, 'system-general');
   await new SystemSettings(session.page).changeLanguage('English');
   await expect(
     new SystemSettings(session.page).text('System Settings')
   ).toBeVisible();
-  await captureScreen(session.page, 'system-general-en');
 });
 
 test('ワールドフォルダを非表示にすると，そのフォルダのワールドが一覧から消える', async ({
@@ -29,10 +26,6 @@ test('ワールドフォルダを非表示にすると，そのフォルダの�
   const settings = new SystemSettings(session.page);
   await session.layout.openSystemSettings();
   await settings.openTab('ワールドフォルダ');
-  await captureScreen(session.page, 'system-folder', {
-    // シングルプレイのワールドの読み込み先は，実行環境の Minecraft Launcher の設定によって変わる
-    mask: [settings.singlePlayerFolderCard],
-  });
   await reserveOpenDialog(session.app, [second]);
   await settings.addWorldFolder('second');
 
@@ -56,9 +49,6 @@ test('システム情報にバージョンが表示され，ログのフォル�
   const settings = new SystemSettings(session.page);
   await settings.openTab('システム情報');
   await expect(settings.appVersion).toBeVisible();
-  await captureScreen(session.page, 'system-info', {
-    mask: [settings.lastUpdated],
-  });
   await settings.openLogFolder();
   await expect
     .poll(async () => openedPaths(session.app))

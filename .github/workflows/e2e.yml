@@ -1,20 +1,14 @@
 # ビルドしたアプリを Playwright で操作する E2E テスト（e2e/README.md を参照）
 #
-# - smoke（PR ごと・main への push）: サーバーを起動しない代表経路。数分で終わる
-#   - PR では，撮影した画面を main の画像と比べ，見た目が変わった画面を PR にコメントする（push のたびに同じコメントを更新する）
-#   - main への push では，比較の基準とする画像を更新する
+# - smoke（PR ごと・マージキュー・main への push）: サーバーを起動しない代表経路。数分で終わる
 # - full（マージキュー）: 実際にサーバーを起動する。時間がかかるため，PR のマージ前に 1 回だけ実行する
 #   - PR のイベントでは何もせずに成功する（必須チェックの e2e-full を満たし，push ごとのチェックを速く保つ）
 #   - main への push でも実行し，サーバーの jar・Java ランタイムのキャッシュを既定のブランチに保存する
 #     （マージキューの一時的なブランチで作ったキャッシュは，次のマージキューから使えないため）
-#
-# 画像はプレビュー用の孤立ブランチ e2e-screenshots に置き，コミットの ID を含む URL で参照する
-# （main/ に基準の画像，pr-<番号>/ に PR の画像。PR を閉じたら pr-<番号>/ を削除する。履歴には残るため，コメントの画像は消えない）
 name: E2E
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened, closed]
   merge_group:
   push:
     branches: [main]
@@ -34,14 +28,13 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
-  PREVIEW_BRANCH: e2e-screenshots
   # 失敗時の再試行・GitHub 向けの出力を有効にする（e2e/playwright.config.ts）
   CI: 'true'
 
 jobs:
   e2e-smoke:
     if: >-
-      (github.event_name == 'pull_request' && github.event.action != 'closed') ||
+      github.event_name == 'pull_request' ||
       github.event_name == 'push' ||
       github.event_name == 'merge_group' ||
       (github.event_name == 'workflow_dispatch' && inputs.suite == 'smoke')
@@ -60,15 +53,6 @@ jobs:
         run: bun run build:e2e
       - name: E2E (smoke)
         run: bun run e2e:smoke
-        env:
-          E2E_SCREENSHOT_DIR: ${{ runner.temp }}/e2e-screenshots
-      - name: Upload screenshots
-        if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: e2e-screenshots
-          path: ${{ runner.temp }}/e2e-screenshots/
-          retention-days: 7
       - name: Upload report
         if: failure()
         uses: actions/upload-artifact@v7
@@ -76,121 +60,6 @@ jobs:
           name: e2e-smoke-report
           path: e2e/work/
           retention-days: 7
-
-  # 画面の変化を PR にコメントする（フォークからの PR は書き込み権限が無いため実行しない）
-  screenshot-preview:
-    needs: e2e-smoke
-    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-      pull-requests: write
-    # 書き込みのできるトークンは，push とコメントのステップにだけ渡す（PR のコードを実行するステップには渡さない）
-    env:
-      PR_NUMBER: ${{ github.event.pull_request.number }}
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version-file: package.json
-      # 画像の比較に使うパッケージだけが必要なため，依存関係のインストール時のスクリプトは実行しない
-      - name: Install Deps
-        run: bun install --frozen-lockfile --ignore-scripts
-      - name: Download screenshots
-        uses: actions/download-artifact@v8
-        with:
-          name: e2e-screenshots
-          path: ${{ runner.temp }}/head
-      # 基準の画像（e2e-screenshots ブランチの main/）を取得する（まだ無ければ空のまま比べ，すべて追加として扱う）
-      # ブランチが無い場合（終了コード 2）だけを基準なしとし，通信の失敗などはジョブを失敗させる（全画面が「追加」と報告されるのを防ぐ）
-      - name: Fetch base screenshots
-        run: |
-          mkdir -p "$RUNNER_TEMP/base"
-          repo="https://github.com/${{ github.repository }}.git"
-          exists=0
-          git ls-remote --exit-code --heads "$repo" "$PREVIEW_BRANCH" > /dev/null || exists=$?
-          if [ "$exists" -eq 0 ]; then
-            git clone -q --depth 1 --branch "$PREVIEW_BRANCH" "$repo" "$RUNNER_TEMP/branch"
-            if [ -d "$RUNNER_TEMP/branch/main" ]; then cp -R "$RUNNER_TEMP/branch/main/." "$RUNNER_TEMP/base/"; fi
-          elif [ "$exists" -ne 2 ]; then
-            echo "::error::$PREVIEW_BRANCH ブランチの確認に失敗しました（終了コード $exists）"
-            exit 1
-          fi
-      - name: Compare screenshots
-        id: diff
-        env:
-          BASE_DIR: ${{ runner.temp }}/base
-          HEAD_DIR: ${{ runner.temp }}/head
-          PREVIEW_DIR: ${{ runner.temp }}/preview
-          STATE_PATH: ${{ runner.temp }}/changes.json
-        run: bun e2e/tools/screenshotPreview.ts prepare
-      - name: Push preview images
-        id: push
-        if: steps.diff.outputs.has_changes == 'true'
-        env:
-          PREVIEW_DIR: ${{ runner.temp }}/preview
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          bash .github/scripts/pushPreviewBranch.sh "pr-$PR_NUMBER" "$PREVIEW_DIR" "画面差分のプレビュー（PR #$PR_NUMBER）"
-      - name: Post or update comment
-        env:
-          STATE_PATH: ${{ runner.temp }}/changes.json
-          COMMENT_PATH: ${{ runner.temp }}/comment.md
-          HAS_CHANGES: ${{ steps.diff.outputs.has_changes }}
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          # ブランチ名ではなくコミットの ID で参照し，後から画像が削除・上書きされても表示が変わらないようにする
-          PREVIEW_URL: https://raw.githubusercontent.com/${{ github.repository }}/${{ steps.push.outputs.sha }}/pr-${{ github.event.pull_request.number }}/
-        run: |
-          bun e2e/tools/screenshotPreview.ts comment
-          comment_id=$(gh api --paginate "repos/${{ github.repository }}/issues/$PR_NUMBER/comments" \
-            --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | contains("<!-- e2e-screenshots -->"))) | .id' | head -n 1)
-          if [ -n "$comment_id" ]; then
-            gh api -X PATCH "repos/${{ github.repository }}/issues/comments/$comment_id" -F "body=@$COMMENT_PATH" > /dev/null
-          elif [ "$HAS_CHANGES" = "true" ]; then
-            gh api -X POST "repos/${{ github.repository }}/issues/$PR_NUMBER/comments" -F "body=@$COMMENT_PATH" > /dev/null
-          else
-            echo "画面の変化が無いため，コメントを投稿しません"
-          fi
-
-  # main の画像を，以降の PR で比べる基準として保存する
-  screenshot-baseline:
-    needs: e2e-smoke
-    if: github.event_name == 'push'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    env:
-      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - name: Download screenshots
-        uses: actions/download-artifact@v8
-        with:
-          name: e2e-screenshots
-          path: ${{ runner.temp }}/head
-      - name: Push baseline images
-        run: |
-          bash .github/scripts/pushPreviewBranch.sh main "$RUNNER_TEMP/head" "画面差分の基準を更新（${GITHUB_SHA::7}）"
-
-  # PR を閉じたら，プレビュー用のブランチの最新の状態から pr-<番号>/ を削除する
-  screenshot-cleanup:
-    if: github.event_name == 'pull_request' && github.event.action == 'closed' && github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    env:
-      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - name: Remove preview images
-        run: |
-          bash .github/scripts/pushPreviewBranch.sh "pr-${{ github.event.pull_request.number }}" "" "画面差分のプレビューを削除（PR #${{ github.event.pull_request.number }}）"
 
   # 実際にサーバーを起動するテスト。テストをいくつかのジョブに分けて並列に実行する
   e2e-full-shard:

@@ -306,13 +306,6 @@ export class SystemSettings {
     return this.page.getByRole('group', { name, exact: true });
   }
 
-  /** シングルプレイのワールドを自動検出するフォルダの設定の表示（ワールドフォルダのタブ） */
-  get singlePlayerFolderCard() {
-    return this.page
-      .getByRole('group')
-      .filter({ has: this.page.getByText('自動検出') });
-  }
-
   /**
    * 画面の文言（表示言語の確認に使う）
    *
@@ -325,11 +318,6 @@ export class SystemSettings {
   /** アプリのバージョンの表示（システム情報のタブ） */
   get appVersion() {
     return this.page.getByText(/^\d+\.\d+\.\d+$/);
-  }
-
-  /** 最終更新日の表示（システム情報のタブ） */
-  get lastUpdated() {
-    return this.page.getByText(/^最終更新日/);
   }
 
   /** ログのフォルダを開く（システム情報のタブ） */

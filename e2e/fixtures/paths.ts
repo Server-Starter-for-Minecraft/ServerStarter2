@@ -7,7 +7,7 @@ import { join, resolve } from 'node:path';
 /** リポジトリのルート */
 export const repoRoot = resolve(import.meta.dirname, '../..');
 
-/** E2E テストの作業フォルダ（gitignore 対象。テスト結果・スクリーンショット・一時データを置く） */
+/** E2E テストの作業フォルダ（gitignore 対象。テスト結果・一時データを置く） */
 export const workDir = join(repoRoot, 'e2e/work');
 
 /**
@@ -19,11 +19,6 @@ export const workDir = join(repoRoot, 'e2e/work');
 export const sharedCacheDir = process.env.E2E_CACHE_DIR
   ? resolve(process.env.E2E_CACHE_DIR)
   : join(repoRoot, 'e2e/.cache');
-
-/** スクリーンショットの出力先（画面差分の比較に使う。`e2e/tools/screenshotPreview.ts` を参照） */
-export const screenshotDir = process.env.E2E_SCREENSHOT_DIR
-  ? resolve(process.env.E2E_SCREENSHOT_DIR)
-  : join(workDir, 'screenshots');
 
 /**
  * 起動するアプリの実行ファイル（`bun run build:e2e` の成果物）を返す

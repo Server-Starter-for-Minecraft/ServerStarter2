@@ -3,7 +3,6 @@
  */
 import { expect, test } from '../../fixtures/app';
 import { reserveOpenDialog } from '../../fixtures/nativeStubs';
-import { captureScreen } from '../../fixtures/screenshot';
 import { createDatapackFolder } from '../../fixtures/testData';
 import { ContentsTab } from '../../pages/Tabs';
 import { WorldPage } from '../../pages/WorldPage';
@@ -21,11 +20,9 @@ test('データパックをフォルダから導入すると一覧に表示さ�
   );
 
   await world.openContentsTab('データパック');
-  await captureScreen(session.page, 'contents-datapack-empty');
   await reserveOpenDialog(session.app, [pack]);
   await contents.addFromFolder();
   await expect(contents.installed('E2EPack')).toBeVisible();
-  await captureScreen(session.page, 'contents-datapack-installed');
 
   // 起動したことのないワールドでは，確認なしで削除される
   await contents.remove('E2EPack');

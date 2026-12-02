@@ -153,17 +153,6 @@ export class MainLayout {
   }
 
   /**
-   * 導入のダイアログの，シングルプレイのワールドの一覧の区画（実行環境によって内容が変わる）
-   *
-   * 一覧の領域には名前が無いため，見出しを含む区画を Quasar のカードの区画のクラスで探す
-   */
-  get singlePlayerWorlds() {
-    return this.customMapImporter
-      .locator('.q-card__section')
-      .filter({ hasText: 'シングルワールドを導入' });
-  }
-
-  /**
    * 導入のダイアログで，ワールドをフォルダから導入する（フォルダの選択は事前に `reserveOpenDialog` で予約する）
    */
   async importWorldFromFolder() {

@@ -5,14 +5,12 @@ import { access, mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, test } from '../../fixtures/app';
 import { openedPaths, reserveOpenDialog } from '../../fixtures/nativeStubs';
-import { captureScreen } from '../../fixtures/screenshot';
 import { OthersTab, SystemSettings } from '../../pages/Tabs';
 import { WorldPage } from '../../pages/WorldPage';
 
 test('保存場所を開くと，ワールドのフォルダが開かれる', async ({ session }) => {
   const name = await session.layout.createWorld();
   await new WorldPage(session.page).openTab('その他の設定');
-  await captureScreen(session.page, 'world-others');
   await new OthersTab(session.page).openSaveFolder();
   await expect
     .poll(async () => openedPaths(session.app))
