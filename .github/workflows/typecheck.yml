@@ -1,6 +1,7 @@
 name: Typecheck
 
-on: [pull_request]
+# マージキュー（merge_group）でも必須チェックとして実行する（e2e.yml を参照）
+on: [pull_request, merge_group]
 jobs:
   typecheck:
     runs-on: ubuntu-latest

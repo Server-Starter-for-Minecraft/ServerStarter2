@@ -1,0 +1,334 @@
+/**
+ * E2E テストの共通のフィクスチャ（ビルドしたアプリの起動・隔離・後始末）
+ *
+ * - アプリはテストごとに空にした一時フォルダを userData（`--user-data-dir`）として起動し，
+ *   利用者の実データ（%APPDATA% など）や開発用の `userData/` には一切触れない
+ * - サーバーの jar・Java ランタイムのキャッシュだけはテスト間で共有する（`paths.ts` の `sharedCacheDir`）
+ * - ネイティブのダイアログ・エクスプローラー・ブラウザは差し替える（`nativeStubs.ts`）
+ */
+import {
+  test as base,
+  _electron as electron,
+  type ElectronApplication,
+  type Page,
+  type TestInfo,
+} from '@playwright/test';
+import { type ChildProcess, execFile } from 'node:child_process';
+import { mkdir, readFile, rename, rm, symlink, unlink } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { promisify } from 'node:util';
+import { FirstLaunch } from '../pages/FirstLaunch';
+import { MainLayout } from '../pages/MainLayout';
+import { installNativeStubs } from './nativeStubs';
+import { appExecutablePath, sharedCacheDir } from './paths';
+
+/**
+ * 画面の大きさ（スクリーンショットを実行環境の画面解像度に左右されないよう固定する）
+ *
+ * タブの名前は幅の広い画面（Quasar の lg 以上）でのみ表示されるため，利用者に見える名前で操作できるよう lg の幅にする
+ */
+export const VIEWPORT = { width: 1600, height: 900 };
+
+/** アプリが終了するまで待つ時間（ミリ秒。起動中のサーバーがあれば，それらの停止を待つ時間を含む） */
+const CLOSE_TIMEOUT = 120_000;
+
+/**
+ * テスト間で共有するキャッシュ（userData の `serverstarter/cache` からの相対パス）
+ *
+ * 追加コンテンツのキャッシュ（`additionals`）はワールドの一覧の表示に影響するため共有しない
+ */
+const SHARED_CACHE_ENTRIES = ['bin/runtime', 'versions'];
+
+/**
+ * テストで使う userData の置き場所
+ *
+ * アプリは Java ランタイムのキャッシュに，導入した場所の絶対パス（userData の下のパス）を記録する。
+ * テストごとに異なるパスを使うと，共有したキャッシュに前のテストの userData のパスが残り，
+ * そのフォルダが削除されていればランタイムを導入し直し，残っていれば別のテストのフォルダを参照してしまう。
+ * そのため，userData は常に同じパスを使い，テストの開始時に空にする（テストは 1 つずつ実行する。`playwright.config.ts` の workers）
+ */
+const userDataRoot = join(tmpdir(), 'ss2-e2e');
+const userDataPath = join(userDataRoot, 'userData');
+
+/** 起動の設定 */
+export interface LaunchOptions {
+  /**
+   * 初回起動のダイアログ（利用規約の同意・オーナー登録）を済ませてから返すか（既定: true）
+   *
+   * 初回起動の画面そのものを検証するテストでは false にする
+   */
+  completeFirstLaunch?: boolean;
+}
+
+/** 起動したアプリ */
+export class AppSession {
+  /** アプリのプロセス（終了後は Playwright から取得できなくなるため，起動時に保持する） */
+  private readonly process: ChildProcess;
+  /** アプリのプロセスが終了したときに解決される */
+  private readonly exitedPromise: Promise<void>;
+
+  constructor(
+    /** Electron のアプリ（メインプロセスの操作に使う） */
+    readonly app: ElectronApplication,
+    /** アプリの画面 */
+    readonly page: Page,
+    /** このアプリの userData */
+    readonly userDataDir: string
+  ) {
+    this.process = app.process();
+    this.exitedPromise = new Promise<void>((resolve) => {
+      if (this.process.exitCode !== null) resolve();
+      this.process.once('exit', () => resolve());
+    });
+  }
+
+  /** 画面の共通部分（ワールド一覧など） */
+  get layout() {
+    return new MainLayout(this.page);
+  }
+
+  /** アプリが終了済みか */
+  get exited() {
+    return this.process.exitCode !== null;
+  }
+
+  /** アプリのプロセスの ID */
+  get pid() {
+    return this.process.pid;
+  }
+
+  /**
+   * 利用者がウィンドウを閉じたときと同じ経路でアプリを終了する
+   *
+   * 時間内に終了しない場合は，プロセスを強制終了したうえで失敗させる（終了処理の退行を見逃さないため）
+   */
+  async close() {
+    if (this.exited) return;
+    await this.app.evaluate(({ BrowserWindow }) => {
+      for (const window of BrowserWindow.getAllWindows()) window.close();
+    });
+    const timedOut = await Promise.race([
+      this.exitedPromise.then(() => false),
+      new Promise<boolean>((resolve) =>
+        setTimeout(() => resolve(true), CLOSE_TIMEOUT)
+      ),
+    ]);
+    if (timedOut) {
+      await killProcessTree(this.pid);
+      throw new Error(
+        `アプリが ${CLOSE_TIMEOUT / 1000} 秒以内に終了しなかったため，強制終了しました`
+      );
+    }
+  }
+}
+
+/**
+ * プロセスとその子プロセス（Minecraft サーバーの Java など）を強制終了する
+ *
+ * @param pid 終了するプロセスの ID
+ */
+async function killProcessTree(pid: number | undefined) {
+  if (pid === undefined) return;
+  if (process.platform === 'win32') {
+    await promisify(execFile)('taskkill', ['/pid', `${pid}`, '/T', '/F']).catch(
+      () => undefined
+    );
+  } else {
+    try {
+      process.kill(-pid, 'SIGKILL');
+    } catch {
+      // すでに終了している場合は何もしない
+    }
+  }
+}
+
+/**
+ * 空の userData を用意し，共有するキャッシュをリンクする
+ *
+ * @returns 用意した userData のパス
+ */
+async function createUserDataDir() {
+  const dir = userDataPath;
+  // 前回の実行が中断された場合に残った userData を消す
+  await removeUserDataDir(dir);
+  await mkdir(dir, { recursive: true });
+  for (const entry of SHARED_CACHE_ENTRIES) {
+    const shared = join(sharedCacheDir, entry);
+    const linked = join(dir, 'serverstarter/cache', entry);
+    await mkdir(shared, { recursive: true });
+    await mkdir(join(linked, '..'), { recursive: true });
+    // Windows のジャンクションは管理者権限なしで作れる（他の OS ではシンボリックリンクになる）
+    await symlink(shared, linked, 'junction');
+  }
+  return dir;
+}
+
+/**
+ * userData から，共有するキャッシュへのリンクを外す（キャッシュの中身は消さない）
+ *
+ * @param dir userData
+ */
+async function unlinkSharedCache(dir: string) {
+  for (const entry of SHARED_CACHE_ENTRIES) {
+    // リンクが無い場合だけを無視する。外せないまま削除に進むと，リンクをたどって共有キャッシュを消すおそれがあるため，それ以外は失敗させる
+    await unlink(join(dir, 'serverstarter/cache', entry)).catch(
+      (e: unknown) => {
+        if (!(e instanceof Error && 'code' in e && e.code === 'ENOENT')) {
+          throw e;
+        }
+      }
+    );
+  }
+}
+
+/**
+ * userData を削除する
+ *
+ * 共有するキャッシュの中身を消さないよう，先にリンクだけを外す
+ *
+ * @param dir 削除する userData
+ */
+async function removeUserDataDir(dir: string) {
+  await unlinkSharedCache(dir);
+  await rm(dir, { recursive: true, force: true, maxRetries: 5 });
+}
+
+/**
+ * 失敗したテストに，アプリのログ（latest.log）を添付する
+ *
+ * @param userDataDir アプリの userData
+ * @param testInfo テストの情報
+ */
+async function attachLog(userDataDir: string, testInfo: TestInfo) {
+  const log = await readFile(
+    join(userDataDir, 'serverstarter/log/latest.log')
+  ).catch(() => undefined);
+  if (log !== undefined) {
+    await testInfo.attach('latest.log', {
+      body: log,
+      contentType: 'text/plain',
+    });
+  }
+}
+
+/**
+ * アプリを起動する
+ *
+ * @param userDataDir 使う userData
+ * @param options 起動の設定
+ * @returns 起動したアプリ
+ */
+async function launch(userDataDir: string, options: LaunchOptions) {
+  // VSCode などから引き継いだ ELECTRON_RUN_AS_NODE があると，Electron が Node.js として起動してしまう
+  const env = Object.fromEntries(
+    Object.entries(process.env).filter(
+      (entry): entry is [string, string] =>
+        entry[1] !== undefined && entry[0] !== 'ELECTRON_RUN_AS_NODE'
+    )
+  );
+  const app = await electron.launch({
+    executablePath: appExecutablePath(),
+    args: [`--user-data-dir=${userDataDir}`, '--lang=ja'],
+    // アップデートの確認・適用は行わない（テスト中にアプリが置き換わらないようにする）
+    env: { ...env, SERVERSTARTER_MODE: 'noupdate' },
+  });
+  // 起動直後（初回起動のダイアログの処理を含む）から操作を記録する
+  await app.context().tracing.start({ screenshots: true, snapshots: true });
+  await installNativeStubs(app);
+  const page = await app.firstWindow();
+  await page.setViewportSize(VIEWPORT);
+  const session = new AppSession(app, page, userDataDir);
+
+  if (options.completeFirstLaunch ?? true) {
+    await new FirstLaunch(page).completeIfShown();
+    await session.layout.waitForReady();
+  }
+  return session;
+}
+
+/** E2E テストで使うフィクスチャ */
+interface AppFixtures {
+  /** テストごとの一時的な userData（同じテストの中で再起動しても引き継がれる） */
+  userDataDir: string;
+  /**
+   * アプリを起動する（同じテストの中で何度でも呼べる。終了は自動で行う）
+   *
+   * 再起動の前後で設定が保持されることの確認などに使う
+   */
+  launchApp: (options?: LaunchOptions) => Promise<AppSession>;
+  /** 初回起動を済ませた状態で起動したアプリ */
+  session: AppSession;
+  /** 初回起動を済ませた状態で起動したアプリの画面 */
+  page: Page;
+}
+
+/** E2E テストの `test`（アプリの起動・後始末を行うフィクスチャ付き） */
+export const test = base.extend<AppFixtures>({
+  userDataDir: async ({}, use, testInfo) => {
+    const dir = await createUserDataDir();
+    await use(dir);
+    await attachLog(dir, testInfo);
+    if (testInfo.status === testInfo.expectedStatus) {
+      await removeUserDataDir(dir);
+    } else {
+      // 失敗の調査のため，失敗したテストの userData は別の名前で残す（そのまま削除できるよう，キャッシュへのリンクは外す）
+      await unlinkSharedCache(dir);
+      const kept = join(userDataRoot, `failed-${Date.now()}`);
+      // サーバーのプロセスがファイルを握っていて改名できない場合は，テスト本来の失敗を隠さないよう注記に残すだけにする
+      // （latest.log は添付済み。残った userData は次のテストの開始時に削除される）
+      const renamed = await rename(dir, kept).then(
+        () => true,
+        (e: unknown) => {
+          testInfo.annotations.push({
+            type: 'userData',
+            description: `${dir} を ${kept} へ改名できませんでした（${String(e)}）`,
+          });
+          return false;
+        }
+      );
+      if (renamed) {
+        testInfo.annotations.push({ type: 'userData', description: kept });
+      }
+    }
+  },
+
+  launchApp: async ({ userDataDir }, use, testInfo) => {
+    const sessions: AppSession[] = [];
+    /**
+     * 操作の記録を保存してアプリを終了する
+     *
+     * 記録はテストの出力先に保存する（成功したテストの出力は playwright.config.ts の preserveOutput で削除される）
+     */
+    const finish = async (session: AppSession, index: number) => {
+      if (session.exited) return;
+      await session.app
+        .context()
+        .tracing.stop({ path: testInfo.outputPath(`trace-${index}.zip`) });
+      await session.close().catch(async (e: unknown) => {
+        await killProcessTree(session.pid);
+        throw e;
+      });
+    };
+
+    await use(async (options = {}) => {
+      // 単一インスタンスのロックがあるため，前のアプリを終了してから起動する
+      for (const [i, session] of sessions.entries()) await finish(session, i);
+      const session = await launch(userDataDir, options);
+      sessions.push(session);
+      return session;
+    });
+
+    for (const [i, session] of sessions.entries()) await finish(session, i);
+  },
+
+  session: async ({ launchApp }, use) => {
+    await use(await launchApp());
+  },
+
+  page: async ({ session }, use) => {
+    await use(session.page);
+  },
+});
+
+export { expect } from '@playwright/test';

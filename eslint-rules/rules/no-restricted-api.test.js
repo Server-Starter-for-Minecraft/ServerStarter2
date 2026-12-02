@@ -1,0 +1,42 @@
+import { E2E_RESTRICTED_APIS } from '../config.js';
+import { createRuleTester } from '../utils/ruleTester.js';
+import rule from './no-restricted-api.js';
+
+const ruleTester = createRuleTester();
+const options = [{ apis: E2E_RESTRICTED_APIS }];
+const declarePage =
+  "import type { Page } from '@playwright/test'; declare const page: Page;";
+
+ruleTester.run('no-restricted-api', rule, {
+  valid: [
+    // 状態を待つ API
+    {
+      code: `${declarePage} await page.waitForSelector('a');`,
+      options,
+    },
+    // 自作の関数・自作の型のメソッドは，同じ名前でも宣言元が対象の型定義でなければ報告しない
+    {
+      code: 'async function waitForTimeout(ms: number) { return ms; } await waitForTimeout(1);',
+      options,
+    },
+    {
+      code: 'interface Waiter { waitForTimeout(ms: number): Promise<void> } declare const w: Waiter; await w.waitForTimeout(1);',
+      options,
+    },
+  ],
+  invalid: [
+    // 名前で呼ぶ・別名・分割代入・要素アクセスのいずれも，宣言元で判定する
+    ...[
+      `${declarePage} await page.waitForTimeout(1000);`,
+      `${declarePage} const wait = page.waitForTimeout; await wait(1000);`,
+      `${declarePage} const { waitForTimeout } = page; await waitForTimeout(1000);`,
+      `${declarePage} await page['waitForTimeout'](1000);`,
+      `${declarePage} await page.mainFrame().waitForTimeout(1000);`,
+      // void で捨てる・call / apply / bind を通した呼び出しも検出する
+      `${declarePage} void page.waitForTimeout(1000);`,
+      `${declarePage} await page.waitForTimeout.call(page, 1000);`,
+      `${declarePage} await page.waitForTimeout.apply(page, [1000]);`,
+      `${declarePage} const wait = page.waitForTimeout.bind(page); await wait(1000);`,
+    ].map((code) => ({ code, options, errors: [{ messageId: 'restricted' }] })),
+  ],
+});

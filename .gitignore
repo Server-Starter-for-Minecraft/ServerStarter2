@@ -48,6 +48,8 @@ design/schedule.xlsx
 
 # テストの一時使用フォルダ
 work/
+# E2E テストで共有するサーバーの jar・Java ランタイムのキャッシュ
+/e2e/.cache
 /coverage
 
 # Quasar config compile cache

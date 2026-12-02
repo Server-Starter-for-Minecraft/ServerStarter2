@@ -139,6 +139,7 @@ ${waitingRequestLabel(pendingRequest.value)}`;
         <q-img
           v-if="world_item.type === 'edited'"
           :src="world_item.world.avater_path ?? assets.png.unset"
+          :alt="world_item.world.name"
           :ratio="1"
           style="image-rendering: pixelated"
         />

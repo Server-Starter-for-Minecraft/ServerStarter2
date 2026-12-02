@@ -2,6 +2,7 @@ import { MessageSchema } from 'src/boot/i18n';
 
 export const enUSConsole: MessageSchema['console'] = {
   init: 'Booting ServerStarter2...',
+  output: 'Console',
   boot: 'BOOT {0}{1}',
   booting: 'Booting {id} ({type})/{name}',
   abnormalEnd: 'Terminated abnormally',

@@ -144,7 +144,7 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div class="console-container">
+  <div class="console-container" role="log" :aria-label="$t('console.output')">
     <!-- 検索コンポーネント -->
     <ConsoleSearch ref="consoleSearchRef" @scroll-to-match="scrollToMatch" />
 

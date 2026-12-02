@@ -175,6 +175,51 @@ export const TYPE_ASSERTION_EXCEPTIONS = [
   },
 ];
 
+/**
+ * E2E テストのファイル（ビルドしたアプリを Playwright で操作する。`e2e/README.md` を参照）
+ *
+ * アプリと同じプロセスでは動かず，アプリの内部の処理に依存しないよう，アプリのソースは import しない
+ * （`eslint.config.js` の層構造の制限を参照）
+ */
+export const E2E_FILES = ['e2e/**/*.ts'];
+
+/**
+ * E2E テストから import できないファイル（アプリのソース）
+ *
+ * 画面から呼ぶ API（`src-electron/api`）とデータの定義（`src-electron/schema`）だけは，
+ * 型として import できる（値の import は E2E_TYPE_ONLY_IMPORTS で禁止する）。
+ * サーバーの種類の一覧などを型で結び付け，アプリへの追加に E2E が追従しているかを型チェックで確かめるために使う
+ */
+export const E2E_FORBIDDEN_IMPORTS = [
+  'src/**/*',
+  'src-public/**/*',
+  'src-electron/!(api|schema)/**/*',
+  'src-electron/*.ts',
+  'scripts/**/*',
+];
+
+/** E2E テストから型としてのみ import できるファイルのパターン（`@typescript-eslint/no-restricted-imports` の patterns の group） */
+export const E2E_TYPE_ONLY_IMPORTS = [
+  '**/src-electron/api/**',
+  '**/src-electron/schema/**',
+];
+
+/**
+ * E2E テストで使ってはいけない API（`serverstarter/no-restricted-api` で使う）
+ *
+ * 呼び出し先の宣言元（型定義ファイル）と名前で判定する
+ *
+ * @type {import('./rules/no-restricted-api.js').RestrictedApi[]}
+ */
+export const E2E_RESTRICTED_APIS = [
+  {
+    declarationFile: /\/playwright-core\/types\/types\.d\.ts$/,
+    name: /^waitForTimeout$/,
+    message:
+      '固定時間の待機は，環境によって不安定なテストや無駄に遅いテストの原因になります。expect の自動待機や expect.poll で状態を待ってください',
+  },
+];
+
 /** テストのファイル（テスト専用の補助ファイルを含む） */
 export const TEST_FILES = [
   '**/*.test.ts',

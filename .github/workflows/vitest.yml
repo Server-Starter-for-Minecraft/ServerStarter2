@@ -1,6 +1,7 @@
 name: Vitest
 
-on: [pull_request]
+# マージキュー（merge_group）でも必須チェックとして実行する（e2e.yml を参照）
+on: [pull_request, merge_group]
 jobs:
   vitest:
     runs-on: ubuntu-latest
@@ -50,7 +51,8 @@ jobs:
   #  外部サービスの障害で`vitest-network`が失敗した場合も，取得できた分で合算する)
   coverage-report:
     needs: [vitest, vitest-network]
-    if: ${{ !cancelled() }}
+    # PR へのコメントのため，マージキューでは実行しない
+    if: ${{ !cancelled() && github.event_name == 'pull_request' }}
     runs-on: ubuntu-latest
 
     permissions:

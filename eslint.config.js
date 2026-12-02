@@ -3,6 +3,7 @@ import pluginVitest from '@vitest/eslint-plugin';
 import prettierConfig from 'eslint-config-prettier';
 import { createTypeScriptImportResolver } from 'eslint-import-resolver-typescript';
 import pluginImportX from 'eslint-plugin-import-x';
+import pluginPlaywright from 'eslint-plugin-playwright';
 import pluginVue from 'eslint-plugin-vue';
 import globals from 'globals';
 import tseslint from 'typescript-eslint';
@@ -11,6 +12,10 @@ import {
   BACKEND_FILES,
   BACKEND_LAYERS,
   BLOCKING_MODULES,
+  E2E_FILES,
+  E2E_FORBIDDEN_IMPORTS,
+  E2E_RESTRICTED_APIS,
+  E2E_TYPE_ONLY_IMPORTS,
   ELECTRON_BOUNDARY,
   ELECTRON_FREE_FILES,
   ERROR_GUARDS,
@@ -411,6 +416,43 @@ const baseConfig = tseslint.config(
       'serverstarter/no-restricted-syntax': ['error', ...RESTRICTED_SYNTAX],
     },
   },
+  // ---- E2E テスト（利用者と同じ操作で検証し，安定して速く動かす） ----
+  // Playwright のテストの書き方（条件付きの検証・スキップ・await 忘れなど）を検査する
+  // （vitest のルールは Playwright の test を認識しないため，E2E には Playwright のルールを使う）
+  {
+    ...pluginPlaywright.configs['flat/recommended'],
+    files: E2E_FILES,
+  },
+  {
+    files: E2E_FILES,
+    rules: {
+      // アプリの API・データの定義は型としてのみ使う（アプリの処理を E2E から呼ばない）
+      '@typescript-eslint/no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              group: E2E_TYPE_ONLY_IMPORTS,
+              allowTypeImports: true,
+              message:
+                'E2E テストからは src-electron/api・schema を型としてのみ import できます（import type を使ってください）',
+            },
+          ],
+        },
+      ],
+      // 固定時間の待機は，宣言元で判定する serverstarter/no-restricted-api で検査する（名前で判定する同等のルールは重複するため使わない）
+      'playwright/no-wait-for-timeout': 'off',
+      // スキップ・一部だけの実行の残存は警告ではなく失敗にする
+      'playwright/no-skipped-test': 'error',
+      'playwright/no-focused-test': 'error',
+      'playwright/no-conditional-in-test': 'error',
+      'playwright/no-conditional-expect': 'error',
+      'serverstarter/no-restricted-api': [
+        'error',
+        { apis: E2E_RESTRICTED_APIS },
+      ],
+    },
+  },
   // テストの共通の準備（setupFiles）は，テストの関数の外で後処理の検証を行う
   {
     files: ['test/setup/**'],
@@ -516,6 +558,14 @@ const baseConfig = tseslint.config(
               ],
               message:
                 'フロントエンドからは src-electron の schema・api（型）のみ import できます',
+            },
+            // E2E テストは，ビルドしたアプリを利用者と同じ操作で検証するため，アプリのソースを import しない
+            // （画面から呼ぶ API の型（src-electron/api）のみ，前提の準備に使う型として import できる）
+            {
+              target: E2E_FILES.map((f) => `./${f}`),
+              from: E2E_FORBIDDEN_IMPORTS.map((f) => `./${f}`),
+              message:
+                'E2E テストからアプリのソースは import できません（画面の操作で検証してください。型は src-electron/api・schema のみ使えます）',
             },
             // バックエンドからはフロントエンドを import しない
             {

@@ -4,6 +4,8 @@ on:
   pull_request:
     # lint の例外を許可するラベル（lint-exception）の付け外しでも再判定する
     types: [opened, synchronize, reopened, labeled, unlabeled]
+  # マージキューでも必須チェックとして実行する（e2e.yml を参照。PR に関する確認は PR のイベントでのみ行う）
+  merge_group:
 jobs:
   eslint:
     runs-on: ubuntu-latest
@@ -34,7 +36,7 @@ jobs:
         run: bunx eslint . --max-warnings 0
       # 指摘を PR の該当行へコメントする（失敗の判定は上のステップで行う）
       - name: eslint (review comments)
-        if: always()
+        if: ${{ always() && github.event_name == 'pull_request' }}
         uses: reviewdog/action-eslint@v1
         with:
           github_token: ${{ secrets.GITHUB_TOKEN }}
@@ -43,7 +45,7 @@ jobs:
           fail_level: none
       # lint の設定（例外の追加にあたる変更）を変えた PR は，ラベル lint-exception でメンテナーが明示的に許可する
       - name: check lint config changes
-        if: ${{ !contains(github.event.pull_request.labels.*.name, 'lint-exception') }}
+        if: ${{ github.event_name == 'pull_request' && !contains(github.event.pull_request.labels.*.name, 'lint-exception') }}
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |

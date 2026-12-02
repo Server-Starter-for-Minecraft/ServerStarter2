@@ -120,6 +120,7 @@ function validationMessage(min?: number, max?: number, step?: number) {
   <q-toggle
     v-if="selectEditer() === 'boolean'"
     v-model="propertyValue"
+    :aria-label="propertyName"
     :label="propertyValue?.toString()"
     :disable="disable"
     style="font-size: 1rem; padding-bottom: 12px"
@@ -129,6 +130,7 @@ function validationMessage(min?: number, max?: number, step?: number) {
   <ss-input
     v-else-if="selectEditer() === 'number'"
     v-model.number="textValue"
+    :aria-label="propertyName"
     dense
     type="number"
     :autofocus="autofocus"
@@ -153,6 +155,7 @@ function validationMessage(min?: number, max?: number, step?: number) {
     dense
     enable-other
     v-model="textValue"
+    :aria-label="propertyName"
     :options="(defaultProperty as StringServerPropertyAnnotation)?.enum"
     :disable="disable"
     style="padding-bottom: 18px"
@@ -161,6 +164,7 @@ function validationMessage(min?: number, max?: number, step?: number) {
   <SsInput
     v-else
     v-model="textValue"
+    :aria-label="propertyName"
     dense
     :autofocus="autofocus"
     :disable="disable"
