@@ -20,6 +20,12 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { FirstLaunch } from '../pages/FirstLaunch';
 import { MainLayout } from '../pages/MainLayout';
+import {
+  assertNoLeftoverProcesses,
+  hasLeftoverProcesses,
+  isAlive,
+  recordLeftoverProcesses,
+} from './leftoverProcesses';
 import { installNativeStubs } from './nativeStubs';
 import { appExecutablePath, sharedCacheDir } from './paths';
 
@@ -147,14 +153,6 @@ export class AppSession {
 const KILL_TIMEOUT = 30_000;
 
 /**
- * 強制終了しても終了を確認できなかったプロセスが使っていた userData
- *
- * プロセスがファイルを握ったまま削除・退避すると，中途半端に消えたり，残ったプロセスが書き込み続けたりするため，
- * テストの後始末で削除・退避しない（次のテストの開始時の削除で，プロセスが残っていれば失敗として表に出る）
- */
-const occupiedUserDataDirs = new Set<string>();
-
-/**
  * プロセスとその子孫のプロセス（Minecraft サーバーの Java など）を強制終了し，すべて終了したことを確かめる
  *
  * @param pid 終了するプロセスの ID
@@ -188,7 +186,10 @@ async function killProcessTree(pid: number | undefined, userDataDir: string) {
   }
   const remaining = await waitForExit(targets, KILL_TIMEOUT);
   if (remaining.length > 0 || descendants.error !== undefined) {
-    occupiedUserDataDirs.add(userDataDir);
+    await recordLeftoverProcesses(userDataDir, {
+      pids: remaining,
+      unknownDescendants: descendants.error !== undefined,
+    });
     const reason =
       remaining.length > 0
         ? `強制終了したプロセスが ${KILL_TIMEOUT / 1000} 秒以内に終了しませんでした（PID: ${remaining.join(', ')}）`
@@ -253,28 +254,14 @@ async function waitForExit(pids: number[], timeout: number) {
 }
 
 /**
- * プロセスが動いているか
- *
- * @param pid プロセスの ID
- * @returns 動いていれば true（権限が無く確かめられない場合も，動いているものとして扱う）
- */
-function isAlive(pid: number) {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (e) {
-    return e instanceof Error && 'code' in e && e.code === 'EPERM';
-  }
-}
-
-/**
  * 空の userData を用意し，共有するキャッシュをリンクする
  *
  * @returns 用意した userData のパス
  */
 async function createUserDataDir() {
   const dir = userDataPath;
-  // 前回の実行が中断された場合に残った userData を消す
+  // 前回の実行が中断された場合に残った userData を消す（終了を確認できなかったプロセスが動いていれば，消さずに失敗させる）
+  await assertNoLeftoverProcesses(dir);
   await removeUserDataDir(dir);
   await mkdir(dir, { recursive: true });
   for (const entry of SHARED_CACHE_ENTRIES) {
@@ -411,7 +398,7 @@ export const test = base.extend<AppFixtures>({
     const dir = await createUserDataDir();
     await use(dir);
     await attachLog(dir, testInfo);
-    if (occupiedUserDataDirs.delete(dir)) {
+    if (await hasLeftoverProcesses(dir)) {
       testInfo.annotations.push({
         type: 'userData',
         description: `終了を確認できないプロセスがあるため，${dir} を削除・退避せずに残しました`,
