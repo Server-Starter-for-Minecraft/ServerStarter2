@@ -60,10 +60,13 @@ export class ConsoleTab {
    * @returns シード値
    */
   async querySeed() {
+    // コンソールには前回の起動時の出力（シード値の行を含む）が残っていることがあるため，
+    // 送信前の行数を記録し，今回の問い合わせへの応答の行が増えるまで待つ
+    const seedLines = this.lines(/Seed: \[-?\d+\]/);
+    const before = await seedLines.count();
     await this.sendCommand('seed');
-    const line = this.lines(/Seed: \[-?\d+\]/).last();
-    await expect(line).toBeVisible();
-    return (await line.innerText()).match(/Seed: \[(-?\d+)\]/)?.[1];
+    await expect(seedLines).toHaveCount(before + 1);
+    return (await seedLines.last().innerText()).match(/Seed: \[(-?\d+)\]/)?.[1];
   }
 
   /**
