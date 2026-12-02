@@ -15,7 +15,9 @@ test('表示言語を英語に切り替えると，画面が英語で表示さ�
   await session.layout.openSystemSettings();
   await captureScreen(session.page, 'system-general');
   await new SystemSettings(session.page).changeLanguage('English');
-  await expect(session.page.getByText('System Settings')).toBeVisible();
+  await expect(
+    new SystemSettings(session.page).text('System Settings')
+  ).toBeVisible();
   await captureScreen(session.page, 'system-general-en');
 });
 
@@ -29,11 +31,7 @@ test('ワールドフォルダを非表示にすると，そのフォルダの�
   await settings.openTab('ワールドフォルダ');
   await captureScreen(session.page, 'system-folder', {
     // シングルプレイのワールドの読み込み先は，実行環境の Minecraft Launcher の設定によって変わる
-    mask: [
-      session.page
-        .getByRole('group')
-        .filter({ has: session.page.getByText('自動検出') }),
-    ],
+    mask: [settings.singlePlayerFolderCard],
   });
   await reserveOpenDialog(session.app, [second]);
   await settings.addWorldFolder('second');
@@ -57,11 +55,11 @@ test('システム情報にバージョンが表示され，ログのフォル�
   await session.layout.openSystemSettings();
   const settings = new SystemSettings(session.page);
   await settings.openTab('システム情報');
-  await expect(session.page.getByText(/^\d+\.\d+\.\d+$/)).toBeVisible();
+  await expect(settings.appVersion).toBeVisible();
   await captureScreen(session.page, 'system-info', {
-    mask: [session.page.getByText(/^最終更新日/)],
+    mask: [settings.lastUpdated],
   });
-  await session.page.getByRole('button', { name: 'ログを開く' }).click();
+  await settings.openLogFolder();
   await expect
     .poll(async () => openedPaths(session.app))
     .toContainEqual(join(session.userDataDir, 'serverstarter', 'log'));

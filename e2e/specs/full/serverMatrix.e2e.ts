@@ -123,9 +123,7 @@ for (const wave of SERVER_WAVES) {
           await world.openTab('サーバー');
           await consoleTab.waitUntilRunning();
           await consoleTab.sendCommand(`say e2e-${name}`);
-          await expect(
-            consoleTab.output.getByText(`e2e-${name}`).last()
-          ).toBeVisible();
+          await expect(consoleTab.lines(`e2e-${name}`).last()).toBeVisible();
         });
         failures.push(...(failure === undefined ? [] : [failure]));
       }

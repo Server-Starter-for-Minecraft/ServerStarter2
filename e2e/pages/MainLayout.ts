@@ -1,7 +1,7 @@
 /**
  * 画面の共通部分（左側のワールド一覧と，ワールドの追加・システム設定・寄付への入口）
  */
-import { expect, type Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
 
 /** 「ワールドを追加」のメニューの項目 */
 export type AddWorldMenu =
@@ -16,6 +16,18 @@ export class MainLayout {
   /** 左側のワールド一覧の領域 */
   private get sidebar() {
     return this.page.getByRole('complementary');
+  }
+
+  /**
+   * 起動時の読み込みが終わったワールド一覧
+   *
+   * アプリは設定の読み込み前に一覧の画面を表示し，その後に起動処理の画面へ移るため，
+   * 一覧が見えるだけでは起動処理が終わったとはいえない。起動処理が終わるまで一覧は `aria-busy` になる
+   */
+  get loadedWorldList() {
+    return this.sidebar
+      .getByRole('list')
+      .and(this.page.locator('[aria-busy="false"]'));
   }
 
   /** ワールド一覧の各ワールド（表示順） */
@@ -61,11 +73,8 @@ export class MainLayout {
 
   /** 起動処理が終わり，ワールド一覧が操作できる状態になるまで待つ */
   async waitForReady() {
-    await expect(
-      this.page.getByText('ワールド一覧', { exact: true })
-    ).toBeVisible({ timeout: 60_000 });
-    // 起動時の読み込み（バージョン一覧・ワールド一覧）が終わると，ワールドの追加ができるようになる
-    await expect(this.addWorldButton).toBeEnabled({ timeout: 60_000 });
+    await expect(this.loadedWorldList).toBeAttached({ timeout: 60_000 });
+    await expect(this.addWorldButton).toBeEnabled();
   }
 
   /** 「ワールドを追加」のボタン */
@@ -125,6 +134,55 @@ export class MainLayout {
   /** システム設定を開く */
   async openSystemSettings() {
     await this.sidebar.getByRole('link', { name: 'システム設定' }).click();
+  }
+
+  /**
+   * 応援のダイアログの，応援先のページを開くボタン
+   *
+   * @param donation `openDonation` で開いたダイアログ
+   */
+  supportButtons(donation: Locator) {
+    return donation.getByRole('button', { name: '応援する' });
+  }
+
+  /** 既存のワールド（配布ワールド・シングルプレイのワールド）を導入するダイアログ */
+  get customMapImporter() {
+    return this.page
+      .getByRole('dialog')
+      .filter({ hasText: '各種ワールドの導入' });
+  }
+
+  /**
+   * 導入のダイアログの，シングルプレイのワールドの一覧の区画（実行環境によって内容が変わる）
+   *
+   * 一覧の領域には名前が無いため，見出しを含む区画を Quasar のカードの区画のクラスで探す
+   */
+  get singlePlayerWorlds() {
+    return this.customMapImporter
+      .locator('.q-card__section')
+      .filter({ hasText: 'シングルワールドを導入' });
+  }
+
+  /**
+   * 導入のダイアログで，ワールドをフォルダから導入する（フォルダの選択は事前に `reserveOpenDialog` で予約する）
+   */
+  async importWorldFromFolder() {
+    await this.customMapImporter
+      .getByRole('button', { name: 'フォルダを選択' })
+      .click();
+    await expect(this.customMapImporter).toBeHidden({ timeout: 60_000 });
+  }
+
+  /**
+   * バックアップから新しいワールドを作る（バックアップの選択は事前に `reserveOpenDialog` で予約する）
+   */
+  async restoreFromBackup() {
+    await this.addWorld('バックアップワールドを導入');
+    const recover = this.page
+      .getByRole('dialog')
+      .filter({ hasText: 'バックアップデータから新規作成' });
+    await recover.getByRole('button', { name: '作成を開始' }).click();
+    await expect(recover).toBeHidden({ timeout: 120_000 });
   }
 
   /** 寄付（プロジェクトの応援）のダイアログを開く */

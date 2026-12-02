@@ -7,6 +7,7 @@ import { expect, test } from '../../fixtures/app';
 import { openedPaths } from '../../fixtures/nativeStubs';
 import { captureScreen } from '../../fixtures/screenshot';
 import { FirstLaunch } from '../../pages/FirstLaunch';
+import { WorldPage } from '../../pages/WorldPage';
 
 test('初回起動で利用規約に同意すると一覧画面に進み，再起動後は同意を求められない', async ({
   launchApp,
@@ -37,11 +38,11 @@ test('読み込めないワールドは失敗が表示され，保存場所を�
 
   const session = await launchApp();
   await session.layout.worldItem('BrokenWorld').click();
-  const failed = session.page.getByText('BrokenWorldの読み込みに失敗しました');
-  await expect(failed).toBeVisible();
+  const world = new WorldPage(session.page);
+  await expect(world.loadFailure('BrokenWorld')).toBeVisible();
   await captureScreen(session.page, 'world-load-failed');
 
-  await session.page.getByRole('button', { name: 'フォルダを開く' }).click();
+  await world.openFailedWorldFolder();
   await expect
     .poll(async () => openedPaths(session.app))
     .toContainEqual(broken);

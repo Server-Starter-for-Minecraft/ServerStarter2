@@ -8,22 +8,9 @@ import { type AppSession, expect, test } from '../../fixtures/app';
 import { reserveOpenDialog } from '../../fixtures/nativeStubs';
 import { listBackups, worldDir } from '../../fixtures/serverFiles';
 import { ConsoleTab } from '../../pages/ConsoleTab';
-import { dialog, OthersTab, PropertyTab } from '../../pages/Tabs';
+import { OthersTab, PropertyTab } from '../../pages/Tabs';
 import { WorldPage } from '../../pages/WorldPage';
 import { LATEST, SERVER_TYPES, type ServerType } from '../../serverMatrix';
-
-/**
- * ワールドのシード値をサーバーに問い合わせる（ワールドのデータが引き継がれたかの確認に使う）
- *
- * @param consoleTab サーバーのタブ
- * @returns シード値
- */
-async function querySeed(consoleTab: ConsoleTab) {
-  await consoleTab.sendCommand('seed');
-  const line = consoleTab.output.getByText(/Seed: \[-?\d+\]/).last();
-  await expect(line).toBeVisible();
-  return (await line.innerText()).match(/Seed: \[(-?\d+)\]/)?.[1];
-}
 
 /** サーバーの種類とバージョンの組 */
 interface ServerSetting {
@@ -58,7 +45,7 @@ async function runAs(
   await world.openTab('サーバー');
   // EULA への同意は初回の起動でのみ求められる（種類やバージョンを変えても引き継がれる）
   await consoleTab.startAndWait(name, { agreeEula: previous === undefined });
-  const seed = await querySeed(consoleTab);
+  const seed = await consoleTab.querySeed();
   await consoleTab.stop();
   return seed;
 }
@@ -151,7 +138,7 @@ test('起動したワールドが一覧の先頭に並び，直前のログを�
     .toEqual(['FirstWorld', 'SecondWorld']);
 
   await consoleTab.showLatestLog();
-  await expect(consoleTab.output.getByText(/Done \(\d/).first()).toBeVisible();
+  await expect(consoleTab.startedLine).toBeVisible();
 });
 
 test('バックアップから作ったワールドは，バックアップ時点の設定とデータで起動できる', async ({
@@ -166,26 +153,16 @@ test('バックアップから作ったワールドは，バックアップ時�
   await new PropertyTab(session.page).set('motd', 'Backup Marker');
   await world.openTab('サーバー');
   await consoleTab.startAndWait(name);
-  const seed = await querySeed(consoleTab);
+  const seed = await consoleTab.querySeed();
   await consoleTab.stop();
 
   await world.openTab('その他の設定');
-  await session.page
-    .getByRole('button', { name: 'バックアップを作成' })
-    .click();
-  await expect(
-    session.page.getByText(`${name}のバックアップを作成しました`)
-  ).toBeVisible({
-    timeout: 120_000,
-  });
+  await new OthersTab(session.page).createBackup(name);
   const [backup] = await listBackups(join(session.userDataDir, 'servers'));
   expect(backup).toBeDefined();
 
   await reserveOpenDialog(session.app, [backup]);
-  await session.layout.addWorld('バックアップワールドを導入');
-  const recover = dialog(session.page, 'バックアップデータから新規作成');
-  await recover.getByRole('button', { name: '作成を開始' }).click();
-  await expect(recover).toBeHidden({ timeout: 120_000 });
+  await session.layout.restoreFromBackup();
   await expect(session.layout.worldItems).toHaveCount(2);
 
   // 復元したワールド（表示中のワールド）が，バックアップ時点の設定とデータを持つ
@@ -200,6 +177,6 @@ test('バックアップから作ったワールドは，バックアップ時�
   await world.openTab('サーバー');
   // バックアップ時点で EULA に同意済みのため，同意は求められない
   await consoleTab.startAndWait(restored, { agreeEula: false });
-  expect(await querySeed(consoleTab)).toBe(seed);
+  expect(await consoleTab.querySeed()).toBe(seed);
   await consoleTab.stop();
 });

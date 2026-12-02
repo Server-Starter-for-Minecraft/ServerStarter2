@@ -78,7 +78,7 @@ export class AppSession {
   ) {
     this.process = app.process();
     this.exitedPromise = new Promise<void>((resolve) => {
-      if (this.process.exitCode !== null) resolve();
+      if (this.exited) resolve();
       this.process.once('exit', () => resolve());
     });
   }
@@ -88,9 +88,9 @@ export class AppSession {
     return new MainLayout(this.page);
   }
 
-  /** アプリが終了済みか */
+  /** アプリが終了済みか（シグナルで終了した場合は exitCode が null のまま signalCode が設定される） */
   get exited() {
-    return this.process.exitCode !== null;
+    return this.process.exitCode !== null || this.process.signalCode !== null;
   }
 
   /** アプリのプロセスの ID */
@@ -217,9 +217,14 @@ async function attachLog(userDataDir: string, testInfo: TestInfo) {
  *
  * @param userDataDir 使う userData
  * @param options 起動の設定
+ * @param register 起動したアプリを後始末の対象に登録する（起動準備の途中で失敗しても終了させるため，準備の前に呼ぶ）
  * @returns 起動したアプリ
  */
-async function launch(userDataDir: string, options: LaunchOptions) {
+async function launch(
+  userDataDir: string,
+  options: LaunchOptions,
+  register: (session: AppSession) => void
+) {
   // VSCode などから引き継いだ ELECTRON_RUN_AS_NODE があると，Electron が Node.js として起動してしまう
   const env = Object.fromEntries(
     Object.entries(process.env).filter(
@@ -233,15 +238,24 @@ async function launch(userDataDir: string, options: LaunchOptions) {
     // アップデートの確認・適用は行わない（テスト中にアプリが置き換わらないようにする）
     env: { ...env, SERVERSTARTER_MODE: 'noupdate' },
   });
-  // 起動直後（初回起動のダイアログの処理を含む）から操作を記録する
-  await app.context().tracing.start({ screenshots: true, snapshots: true });
-  await installNativeStubs(app);
-  const page = await app.firstWindow();
-  await page.setViewportSize(VIEWPORT);
-  const session = new AppSession(app, page, userDataDir);
+  let session: AppSession;
+  try {
+    // 起動直後（初回起動のダイアログの処理を含む）から操作を記録する
+    await app.context().tracing.start({ screenshots: true, snapshots: true });
+    await installNativeStubs(app);
+    const page = await app.firstWindow();
+    await page.setViewportSize(VIEWPORT);
+    session = new AppSession(app, page, userDataDir);
+  } catch (e) {
+    // 後始末の対象に登録する前に失敗した場合は，ここでアプリを終了させる
+    await killProcessTree(app.process().pid);
+    throw e;
+  }
+  // 以降の起動準備が失敗しても，フィクスチャの後始末でアプリを終了できるようにする
+  register(session);
 
   if (options.completeFirstLaunch ?? true) {
-    await new FirstLaunch(page).completeIfShown();
+    await new FirstLaunch(session.page).completeIfShown();
     await session.layout.waitForReady();
   }
   return session;
@@ -302,21 +316,25 @@ export const test = base.extend<AppFixtures>({
      */
     const finish = async (session: AppSession, index: number) => {
       if (session.exited) return;
-      await session.app
+      // 記録の保存に失敗してもアプリは必ず終了させ，そのうえで保存の失敗を伝える
+      const traceError = await session.app
         .context()
-        .tracing.stop({ path: testInfo.outputPath(`trace-${index}.zip`) });
+        .tracing.stop({ path: testInfo.outputPath(`trace-${index}.zip`) })
+        .then(
+          () => undefined,
+          (e: unknown) => e
+        );
       await session.close().catch(async (e: unknown) => {
         await killProcessTree(session.pid);
         throw e;
       });
+      if (traceError !== undefined) throw traceError;
     };
 
     await use(async (options = {}) => {
       // 単一インスタンスのロックがあるため，前のアプリを終了してから起動する
       for (const [i, session] of sessions.entries()) await finish(session, i);
-      const session = await launch(userDataDir, options);
-      sessions.push(session);
-      return session;
+      return launch(userDataDir, options, (session) => sessions.push(session));
     });
 
     for (const [i, session] of sessions.entries()) await finish(session, i);

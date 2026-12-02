@@ -28,4 +28,14 @@ describe('画面差分のコメント', () => {
     expect(body).not.toContain('https://example.com/after/removed.png');
     expect(body).toContain('50.00%');
   });
+
+  test('大きさが変わった画面は，差分の画像を作れないため変更前・変更後だけを並べる', () => {
+    const body = renderComment(
+      [{ name: 'resized', kind: 'resized', ratio: 1 }],
+      url
+    );
+    expect(body).toContain('https://example.com/before/resized.png');
+    expect(body).toContain('https://example.com/after/resized.png');
+    expect(body).not.toContain('https://example.com/diff/resized.png');
+  });
 });

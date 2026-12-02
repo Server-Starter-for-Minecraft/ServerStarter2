@@ -104,12 +104,19 @@ jobs:
           name: e2e-screenshots
           path: ${{ runner.temp }}/head
       # 基準の画像（e2e-screenshots ブランチの main/）を取得する（まだ無ければ空のまま比べ，すべて追加として扱う）
+      # ブランチが無い場合（終了コード 2）だけを基準なしとし，通信の失敗などはジョブを失敗させる（全画面が「追加」と報告されるのを防ぐ）
       - name: Fetch base screenshots
         run: |
           mkdir -p "$RUNNER_TEMP/base"
-          if git ls-remote --exit-code --heads "https://github.com/${{ github.repository }}.git" "$PREVIEW_BRANCH" > /dev/null; then
-            git clone -q --depth 1 --branch "$PREVIEW_BRANCH" "https://github.com/${{ github.repository }}.git" "$RUNNER_TEMP/branch"
+          repo="https://github.com/${{ github.repository }}.git"
+          exists=0
+          git ls-remote --exit-code --heads "$repo" "$PREVIEW_BRANCH" > /dev/null || exists=$?
+          if [ "$exists" -eq 0 ]; then
+            git clone -q --depth 1 --branch "$PREVIEW_BRANCH" "$repo" "$RUNNER_TEMP/branch"
             if [ -d "$RUNNER_TEMP/branch/main" ]; then cp -R "$RUNNER_TEMP/branch/main/." "$RUNNER_TEMP/base/"; fi
+          elif [ "$exists" -ne 2 ]; then
+            echo "::error::$PREVIEW_BRANCH ブランチの確認に失敗しました（終了コード $exists）"
+            exit 1
           fi
       - name: Compare screenshots
         id: diff

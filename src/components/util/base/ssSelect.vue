@@ -14,6 +14,12 @@ interface Prop {
    * 「その他」を入力できるようにする
    */
   enableOther?: boolean;
+  /**
+   * 選択欄の名前（見出しが無い選択欄を支援技術に伝える）
+   *
+   * ルートの要素ではなく，フォーカスされる選択欄に付ける
+   */
+  ariaLabel?: string;
 }
 
 const prop = defineProps<Prop>();
@@ -93,6 +99,7 @@ const computedModel = computed({
       filled
       :options="getOptions(options)"
       :label="label"
+      :aria-label="ariaLabel"
       :dense="dense"
       :popup-content-style="{ fontSize: '0.9rem' }"
       :disable="disable"

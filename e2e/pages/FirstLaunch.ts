@@ -2,6 +2,7 @@
  * 初回起動時のダイアログ（利用規約への同意・オーナープレイヤーの登録）
  */
 import { expect, type Page } from '@playwright/test';
+import { MainLayout } from './MainLayout';
 
 export class FirstLaunch {
   constructor(private readonly page: Page) {}
@@ -43,8 +44,9 @@ export class FirstLaunch {
    * 2 回目以降の起動（ダイアログが表示されない）でも呼べる
    */
   async completeIfShown() {
-    const worldList = this.page.getByText('ワールド一覧', { exact: true });
-    await expect(this.welcomeDialog.or(worldList).first()).toBeVisible({
+    // 同意のダイアログは起動処理の途中で表示されるため，起動処理が終わった一覧（同意済みの場合）と並べて待つ
+    const loaded = new MainLayout(this.page).loadedWorldList;
+    await expect(this.welcomeDialog.or(loaded).first()).toBeAttached({
       timeout: 60_000,
     });
     if (await this.welcomeDialog.isVisible()) {

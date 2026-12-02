@@ -40,6 +40,41 @@ export class WorldPage {
   constructor(private readonly page: Page) {}
 
   /**
+   * ワールドの読み込みに失敗したことの表示
+   *
+   * @param name ワールド名
+   */
+  loadFailure(name: string) {
+    return this.page.getByText(`${name}の読み込みに失敗しました`);
+  }
+
+  /** 読み込みに失敗したワールドのフォルダを開く */
+  async openFailedWorldFolder() {
+    await this.page.getByRole('button', { name: 'フォルダを開く' }).click();
+  }
+
+  /** サーバーアイコンの設定のダイアログ */
+  get iconDialog() {
+    return this.page
+      .getByRole('dialog')
+      .filter({ hasText: 'サーバーアイコンの設定' });
+  }
+
+  /**
+   * アイコンの設定を開いて画像を選ぶ（画像の選択は事前に `reserveOpenDialog` で予約する）
+   */
+  async chooseIcon() {
+    await this.page.getByRole('button', { name: 'アイコンを変更' }).click();
+    await this.iconDialog.getByRole('button', { name: '画像を選択' }).click();
+  }
+
+  /** 選んだ画像をアイコンとして登録する */
+  async registerIcon() {
+    await this.iconDialog.getByRole('button', { name: '登録' }).click();
+    await expect(this.iconDialog).toBeHidden();
+  }
+
+  /**
    * タブを開く
    *
    * @param tab 開くタブ

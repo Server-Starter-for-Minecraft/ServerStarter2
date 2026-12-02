@@ -37,6 +37,13 @@ ruleTester.run('no-restricted-api', rule, {
       `${declarePage} await page.waitForTimeout.call(page, 1000);`,
       `${declarePage} await page.waitForTimeout.apply(page, [1000]);`,
       `${declarePage} const wait = page.waitForTimeout.bind(page); await wait(1000);`,
+      // 型アサーション・括弧で関数の型を書き換えても，元の API で判定する
+      `${declarePage} await (page.waitForTimeout as (ms: number) => Promise<void>)(1000);`,
+      `${declarePage} await (page.waitForTimeout!)(1000);`,
+      `${declarePage} const wait = page.waitForTimeout as (ms: number) => Promise<void>; await wait(1000);`,
+      `${declarePage} await (page.waitForTimeout as (ms: number) => Promise<void>).call(page, 1000);`,
+      // 結果を使わない変数に代入しても検出する
+      `${declarePage} const unused = page.waitForTimeout(1000);`,
     ].map((code) => ({ code, options, errors: [{ messageId: 'restricted' }] })),
   ],
 });

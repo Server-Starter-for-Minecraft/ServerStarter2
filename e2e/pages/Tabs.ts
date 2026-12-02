@@ -76,6 +76,11 @@ export class PropertyTab {
 export class PlayerTab {
   constructor(private readonly page: Page) {}
 
+  /** プレイヤーを名前で検索する欄 */
+  get searchBox() {
+    return this.page.getByPlaceholder('ゲーム中のプレイヤー名を入力');
+  }
+
   /**
    * 追加済みのプレイヤー
    *
@@ -93,7 +98,7 @@ export class PlayerTab {
    * @param name プレイヤー名
    */
   async register(name: string) {
-    const search = this.page.getByPlaceholder('ゲーム中のプレイヤー名を入力');
+    const search = this.searchBox;
     await search.fill(name);
     await this.page
       .getByRole('listitem')
@@ -207,6 +212,18 @@ export class OthersTab {
   }
 
   /**
+   * バックアップを作成し，作成の完了が通知されるまで待つ
+   *
+   * @param worldName ワールド名
+   */
+  async createBackup(worldName: string) {
+    await this.page.getByRole('button', { name: 'バックアップを作成' }).click();
+    await expect(
+      this.page.getByText(`${worldName}のバックアップを作成しました`)
+    ).toBeVisible({ timeout: 120_000 });
+  }
+
+  /**
    * ワールドを別のワールドフォルダへ移動する
    *
    * @param folderName 移動先のフォルダの表示名
@@ -287,5 +304,63 @@ export class SystemSettings {
    */
   worldFolderCard(name: string) {
     return this.page.getByRole('group', { name, exact: true });
+  }
+
+  /** シングルプレイのワールドを自動検出するフォルダの設定の表示（ワールドフォルダのタブ） */
+  get singlePlayerFolderCard() {
+    return this.page
+      .getByRole('group')
+      .filter({ has: this.page.getByText('自動検出') });
+  }
+
+  /**
+   * 画面の文言（表示言語の確認に使う）
+   *
+   * @param text 文言
+   */
+  text(text: string) {
+    return this.page.getByText(text, { exact: true }).first();
+  }
+
+  /** アプリのバージョンの表示（システム情報のタブ） */
+  get appVersion() {
+    return this.page.getByText(/^\d+\.\d+\.\d+$/);
+  }
+
+  /** 最終更新日の表示（システム情報のタブ） */
+  get lastUpdated() {
+    return this.page.getByText(/^最終更新日/);
+  }
+
+  /** ログのフォルダを開く（システム情報のタブ） */
+  async openLogFolder() {
+    await this.page.getByRole('button', { name: 'ログを開く' }).click();
+  }
+
+  /**
+   * オーナープレイヤーを名前で検索して登録する（Mojang の API で検索する）
+   *
+   * @param name プレイヤー名
+   */
+  async registerOwner(name: string) {
+    await this.page
+      .getByRole('button', { name: 'オーナープレイヤーの登録' })
+      .click();
+    const owner = dialog(this.page, 'オーナープレイヤー設定');
+    await owner.getByRole('textbox').fill(name);
+    await owner
+      .getByRole('button', { name: 'このプレイヤーを登録' })
+      .click({ timeout: 60_000 });
+    await owner.getByRole('button', { name: 'オーナーを登録' }).click();
+    await expect(owner).toBeHidden();
+  }
+
+  /**
+   * 登録されたオーナープレイヤーの名前の表示（共有設定のタブ）
+   *
+   * @param name プレイヤー名
+   */
+  ownerName(name: string) {
+    return this.page.getByText(name, { exact: true });
   }
 }

@@ -31,10 +31,11 @@ export function findCalledApi(checker, call, node, match) {
   /**
    * 式が指す関数のシンボルで判定する（`a.b.c` は `c`，`a['c']` は `'c'`）
    *
-   * @param {ts.Node} expr 関数を指す式
+   * @param {ts.Node} node 関数を指す式
    * @returns {{ matched: T; name: string } | undefined} 判定の結果
    */
-  function bySymbol(expr) {
+  function bySymbol(node) {
+    const expr = unwrapExpression(node);
     const target = ts.isPropertyAccessExpression(expr)
       ? expr.name
       : ts.isElementAccessExpression(expr)
@@ -61,24 +62,29 @@ export function findCalledApi(checker, call, node, match) {
   function byAliasSource(symbol) {
     const declaration = symbol.valueDeclaration;
     if (declaration === undefined) return undefined;
+    // 初期化子の型アサーション・括弧は外して辿る（`const w = page.waitForTimeout as F`）
+    const initializer =
+      ts.isVariableDeclaration(declaration) &&
+      declaration.initializer !== undefined
+        ? unwrapExpression(declaration.initializer)
+        : undefined;
     if (
       ts.isVariableDeclaration(declaration) &&
       ts.isIdentifier(declaration.name) &&
-      declaration.initializer !== undefined &&
+      initializer !== undefined &&
       // 自身を初期化子に持つ変数で無限に辿らないよう，式（関数を指すもの）のみを辿る
-      (ts.isPropertyAccessExpression(declaration.initializer) ||
-        ts.isElementAccessExpression(declaration.initializer))
+      (ts.isPropertyAccessExpression(initializer) ||
+        ts.isElementAccessExpression(initializer))
     ) {
-      return bySymbol(declaration.initializer);
+      return bySymbol(initializer);
     }
     if (
-      ts.isVariableDeclaration(declaration) &&
-      declaration.initializer !== undefined &&
-      ts.isCallExpression(declaration.initializer) &&
-      ts.isPropertyAccessExpression(declaration.initializer.expression) &&
-      declaration.initializer.expression.name.text === 'bind'
+      initializer !== undefined &&
+      ts.isCallExpression(initializer) &&
+      ts.isPropertyAccessExpression(initializer.expression) &&
+      initializer.expression.name.text === 'bind'
     ) {
-      return bySymbol(declaration.initializer.expression.expression);
+      return bySymbol(initializer.expression.expression);
     }
     if (
       ts.isBindingElement(declaration) &&
@@ -121,15 +127,39 @@ export function findCalledApi(checker, call, node, match) {
   const found = bySymbol(call.expression) ?? bySignature();
   if (found !== undefined) return found;
   // `fs.readFileSync.call(fs, ...)`・`.apply(...)` は，呼び出される関数で判定する
+  const callee = unwrapExpression(call.expression);
   if (
     node.callee.type === AST_NODE_TYPES.MemberExpression &&
     node.callee.property.type === AST_NODE_TYPES.Identifier &&
     ['call', 'apply'].includes(node.callee.property.name) &&
-    ts.isPropertyAccessExpression(call.expression)
+    ts.isPropertyAccessExpression(callee)
   ) {
-    return bySymbol(call.expression.expression);
+    return bySymbol(callee.expression);
   }
   return undefined;
+}
+
+/**
+ * 括弧・型アサーション（`as`・`<T>`・`!`・`satisfies`）を外した式を返す
+ *
+ * 型アサーションで関数の型を書き換えると，呼び出しのシンボルもシグネチャの宣言も元の API を指さなくなるため，
+ * 判定の前に外して元の式で判定する
+ *
+ * @param {ts.Node} expr 式
+ * @returns {ts.Node} 外した後の式
+ */
+function unwrapExpression(expr) {
+  let current = expr;
+  while (
+    ts.isParenthesizedExpression(current) ||
+    ts.isAsExpression(current) ||
+    ts.isTypeAssertionExpression(current) ||
+    ts.isNonNullExpression(current) ||
+    ts.isSatisfiesExpression(current)
+  ) {
+    current = current.expression;
+  }
+  return current;
 }
 
 /**

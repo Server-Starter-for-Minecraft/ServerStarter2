@@ -105,21 +105,9 @@ test('登録済みのプレイヤーが参加すると参加中と表示され�
 test('オーナープレイヤーを登録すると，システム設定に表示される', async ({
   session,
 }) => {
+  const settings = new SystemSettings(session.page);
   await session.layout.openSystemSettings();
-  await session.page
-    .getByRole('button', { name: 'オーナープレイヤーの登録' })
-    .click();
-  const owner = session.page
-    .getByRole('dialog')
-    .filter({ hasText: 'オーナープレイヤー設定' });
-  await owner.getByRole('textbox').fill(PLAYER.name);
-  await owner
-    .getByRole('button', { name: 'このプレイヤーを登録' })
-    .click({ timeout: 60_000 });
-  await owner.getByRole('button', { name: 'オーナーを登録' }).click();
-  await expect(owner).toBeHidden();
-  await new SystemSettings(session.page).openTab('共有設定');
-  await expect(
-    session.page.getByText(PLAYER.name, { exact: true })
-  ).toBeVisible();
+  await settings.registerOwner(PLAYER.name);
+  await settings.openTab('共有設定');
+  await expect(settings.ownerName(PLAYER.name)).toBeVisible();
 });

@@ -47,15 +47,15 @@ const PIXEL_THRESHOLD = 0.1;
 /** 画面全体に対して，変わった画素の割合がこれを超えたら「変わった画面」とする */
 const CHANGED_RATIO = 0.001;
 
-/** 画面の変化の種類 */
-type ChangeKind = 'added' | 'removed' | 'changed';
+/** 画面の変化の種類（`resized` は画像の大きさが変わったもので，画素の比較ができないため差分の画像を作らない） */
+type ChangeKind = 'added' | 'removed' | 'changed' | 'resized';
 
 /** 変化した画面 */
 export interface ScreenChange {
   /** 画面の名前（画像のファイル名から拡張子を除いたもの） */
   name: string;
   kind: ChangeKind;
-  /** 変わった画素の割合（0〜1。追加・削除の場合は 1） */
+  /** 変わった画素の割合（0〜1。追加・削除・大きさの変化の場合は 1） */
   ratio: number;
 }
 
@@ -79,7 +79,7 @@ function screenNames(dir: string) {
 /**
  * 2 つの画像を比べ，差分の画像と変わった画素の割合を返す
  *
- * 大きさが違う場合は，画面全体が変わったものとして扱う
+ * 大きさが違う場合は，画面全体が変わったものとして扱い，差分の画像は返さない
  */
 function compare(beforePath: string, afterPath: string) {
   const before = PNG.sync.read(readFileSync(beforePath));
@@ -126,7 +126,11 @@ function prepare() {
     }
     const { ratio, diff } = compare(join(baseDir, file), join(headDir, file));
     if (ratio <= CHANGED_RATIO) continue;
-    changes.push({ name, kind: 'changed', ratio });
+    changes.push({
+      name,
+      kind: diff === undefined ? 'resized' : 'changed',
+      ratio,
+    });
     copyFileSync(join(baseDir, file), join(previewDir, DIRS.before, file));
     copyFileSync(join(headDir, file), join(previewDir, DIRS.after, file));
     if (diff !== undefined) {
@@ -171,6 +175,7 @@ export function renderComment(
     added: '追加',
     removed: '削除',
     changed: '変更',
+    resized: '大きさの変更',
   };
   for (const change of changes) {
     const file = `${change.name}.png`;
@@ -179,7 +184,7 @@ export function renderComment(
         ? `（${(change.ratio * 100).toFixed(2)}%）`
         : '';
     lines.push(
-      `<details${change.kind === 'changed' ? ' open' : ''}>`,
+      `<details${change.kind === 'changed' || change.kind === 'resized' ? ' open' : ''}>`,
       `<summary><b>${change.name}</b>：${label[change.kind]}${percent}</summary>`,
       ''
     );
@@ -210,7 +215,10 @@ function isScreenChanges(value: unknown): value is ScreenChange[] {
         'name' in v &&
         typeof v.name === 'string' &&
         'kind' in v &&
-        (v.kind === 'added' || v.kind === 'removed' || v.kind === 'changed') &&
+        (v.kind === 'added' ||
+          v.kind === 'removed' ||
+          v.kind === 'changed' ||
+          v.kind === 'resized') &&
         'ratio' in v &&
         typeof v.ratio === 'number'
     )

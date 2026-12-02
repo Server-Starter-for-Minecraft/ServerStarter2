@@ -41,6 +41,32 @@ export class ConsoleTab {
   }
 
   /**
+   * コンソールに出力された行
+   *
+   * @param text 行の内容（文字列は部分一致）
+   */
+  lines(text: string | RegExp) {
+    return this.output.getByText(text);
+  }
+
+  /** サーバーの起動の完了を示す行 */
+  get startedLine() {
+    return this.lines(/Done \(\d/).first();
+  }
+
+  /**
+   * ワールドのシード値をサーバーに問い合わせる（起動中のサーバーで呼ぶ）
+   *
+   * @returns シード値
+   */
+  async querySeed() {
+    await this.sendCommand('seed');
+    const line = this.lines(/Seed: \[-?\d+\]/).last();
+    await expect(line).toBeVisible();
+    return (await line.innerText()).match(/Seed: \[(-?\d+)\]/)?.[1];
+  }
+
+  /**
    * サーバーを起動する
    *
    * @param worldName ワールド名
@@ -83,7 +109,7 @@ export class ConsoleTab {
    * 起動に失敗してサーバーが停止した場合は，完了を待ち続けずに失敗させる
    */
   async waitUntilRunning() {
-    const done = this.output.getByText(/Done \(\d/).first();
+    const done = this.startedLine;
     await expect(done.or(this.status('停止中'))).toBeVisible({
       timeout: SERVER_START_TIMEOUT,
     });
