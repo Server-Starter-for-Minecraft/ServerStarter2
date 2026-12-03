@@ -25,6 +25,7 @@ import {
   hasLeftoverProcesses,
   identifyProcess,
   killProcessTree,
+  PROCESS_CLEANUP_TIMEOUT,
   protectUserData,
   recordLeftoverProcesses,
   releaseUserData,
@@ -150,12 +151,19 @@ export class AppSession {
     );
     if (error === undefined) {
       if (snapshot.tree === undefined) {
-        // 一覧できなかった場合は，終了したアプリの記録から子孫を辿って確かめる（辿れなければ記録を残して失敗する）
-        await killProcessTree(this.pid, this.userDataDir, this.exitedAt).catch(
-          (e: unknown) => {
-            throw new AggregateError([snapshot.error, e], String(e));
-          }
-        );
+        // 一覧できなかった場合は，終了したアプリの記録から残った子孫を一覧し，正常な経路と同じく自ら終了するのを待つ
+        // （強制終了が必要なら失敗させる。辿れない OS では記録を残して失敗する）
+        // 終了後の一覧の失敗も含め，終了前の一覧に失敗した理由と合わせて伝える
+        const pid = this.pid;
+        await (async () => {
+          const after =
+            pid === undefined
+              ? []
+              : await snapshotProcessTree(pid, this.userDataDir, this.exitedAt);
+          await confirmTreeExited(after, this.userDataDir);
+        })().catch((e: unknown) => {
+          throw new AggregateError([snapshot.error, e], String(e));
+        });
         return;
       }
       // 終了したアプリ自体には，終了を検知した時刻を付ける（その後に ID を再利用したプロセスの子を子孫とみなさないため）
@@ -294,12 +302,14 @@ async function launch(
         entry[1] !== undefined && entry[0] !== 'ELECTRON_RUN_AS_NODE'
     )
   );
+  // ビルド成果物が無いと例外を投げるため，記録を作る前に解決する（起動しないのに記録が残らないようにする）
+  const executablePath = appExecutablePath();
   // 起動の前に記録を作る（記録できなければ起動しない）。終了を確認するまで記録は消さないため，
   // 以降の記録の更新に失敗しても，テストが中断されても，後始末や次のテストで userData は削除されない
   await protectUserData(userDataDir);
   const app = await electron
     .launch({
-      executablePath: appExecutablePath(),
+      executablePath,
       args: [`--user-data-dir=${userDataDir}`, '--lang=ja'],
       // アップデートの確認・適用は行わない（テスト中にアプリが置き換わらないようにする）
       env: { ...env, SERVERSTARTER_MODE: 'noupdate' },
@@ -399,50 +409,55 @@ export const test = base.extend<AppFixtures>({
     }
   },
 
-  launchApp: async ({ userDataDir }, use, testInfo) => {
-    /** 起動したアプリの数（操作の記録 trace-N.zip のファイル名に使う） */
-    let launched = 0;
-    /** 終了させていないアプリ（単一インスタンスのロックがあるため，同時に起動するのは 1 つだけ） */
-    let running: { session: AppSession; index: number } | undefined;
-    /**
-     * 操作の記録を保存してアプリを終了する
-     *
-     * 記録はテストの出力先に保存する（成功したテストの出力は playwright.config.ts の preserveOutput で削除される）
-     */
-    const finish = async (session: AppSession, index: number) => {
-      // 記録の保存・終了・強制終了のどれが失敗しても，アプリの終了を試みたうえで，すべての失敗を伝える
-      const errors: unknown[] = [];
-      if (!session.exited) {
-        await session.app
-          .context()
-          .tracing.stop({ path: testInfo.outputPath(`trace-${index}.zip`) })
-          .catch((e: unknown) => errors.push(e));
-      }
-      // 終了に失敗した場合の強制終了や，自ら終了したアプリが残したプロセスの確認は close の中で行う
-      await session.close().catch((e: unknown) => errors.push(e));
-      if (errors.length === 1) throw errors[0];
-      if (errors.length > 1) {
-        throw new AggregateError(errors, errors.map(String).join(' / '));
-      }
-    };
+  launchApp: [
+    async ({ userDataDir }, use, testInfo) => {
+      /** 起動したアプリの数（操作の記録 trace-N.zip のファイル名に使う） */
+      let launched = 0;
+      /** 終了させていないアプリ（単一インスタンスのロックがあるため，同時に起動するのは 1 つだけ） */
+      let running: { session: AppSession; index: number } | undefined;
+      /**
+       * 操作の記録を保存してアプリを終了する
+       *
+       * 記録はテストの出力先に保存する（成功したテストの出力は playwright.config.ts の preserveOutput で削除される）
+       */
+      const finish = async (session: AppSession, index: number) => {
+        // 記録の保存・終了・強制終了のどれが失敗しても，アプリの終了を試みたうえで，すべての失敗を伝える
+        const errors: unknown[] = [];
+        if (!session.exited) {
+          await session.app
+            .context()
+            .tracing.stop({ path: testInfo.outputPath(`trace-${index}.zip`) })
+            .catch((e: unknown) => errors.push(e));
+        }
+        // 終了に失敗した場合の強制終了や，自ら終了したアプリが残したプロセスの確認は close の中で行う
+        await session.close().catch((e: unknown) => errors.push(e));
+        if (errors.length === 1) throw errors[0];
+        if (errors.length > 1) {
+          throw new AggregateError(errors, errors.map(String).join(' / '));
+        }
+      };
 
-    /** 終了させていないアプリを終了する（終了に失敗しても，同じアプリの終了を 2 度は試みない） */
-    const finishRunning = async () => {
-      const target = running;
-      running = undefined;
-      if (target !== undefined) await finish(target.session, target.index);
-    };
+      /** 終了させていないアプリを終了する（終了に失敗しても，同じアプリの終了を 2 度は試みない） */
+      const finishRunning = async () => {
+        const target = running;
+        running = undefined;
+        if (target !== undefined) await finish(target.session, target.index);
+      };
 
-    await use(async (options = {}) => {
-      // 単一インスタンスのロックがあるため，前のアプリを終了してから起動する
-      await finishRunning();
-      return launch(userDataDir, options, (session) => {
-        running = { session, index: launched++ };
+      await use(async (options = {}) => {
+        // 単一インスタンスのロックがあるため，前のアプリを終了してから起動する
+        await finishRunning();
+        return launch(userDataDir, options, (session) => {
+          running = { session, index: launched++ };
+        });
       });
-    });
 
-    await finishRunning();
-  },
+      await finishRunning();
+    },
+    // 後始末（アプリの終了を待ち，残ったプロセスを確かめて強制終了する）は，テスト本体と別にテストの制限時間（smoke では短い）ほどしか与えられず，
+    // 終了を待つ途中で打ち切られると強制終了に進まないため，その全体にかかる時間を与える
+    { timeout: CLOSE_TIMEOUT + PROCESS_CLEANUP_TIMEOUT },
+  ],
 
   session: async ({ launchApp }, use) => {
     await use(await launchApp());

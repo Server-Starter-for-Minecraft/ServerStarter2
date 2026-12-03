@@ -9,6 +9,7 @@ import {
   hasLeftoverProcesses,
   identifyProcess,
   killProcessTree,
+  parseElapsedSeconds,
   protectUserData,
   recordLeftoverProcesses,
   releaseUserData,
@@ -74,6 +75,11 @@ function isAlive(pid: number) {
  */
 async function spawnLongRunning(script = LONG_RUNNING) {
   const child = spawn(process.execPath, ['-e', script]);
+  // 起動できなかった場合は exit が通知されないことがあるため，起動の成否を spawn と error で確かめてから終了の待ち方を決める
+  await new Promise<void>((resolve, reject) => {
+    child.once('spawn', () => resolve());
+    child.once('error', reject);
+  });
   const exited = new Promise((resolve) => child.once('exit', resolve));
   const firstLine = new Promise<string>((resolve) =>
     child.stdout.once('data', (data: Buffer) => resolve(data.toString().trim()))
@@ -211,6 +217,8 @@ describe('userData を使うプロセスの記録', () => {
     for (const text of [
       '{"processes":[',
       '{"processes":[{"pid":"1","created":0}],"unknownDescendants":false}',
+      // 終了の時刻が不正な記録（子孫の判定がすべて偽になり，残った子孫を見逃すため）
+      '{"processes":[{"pid":1,"created":0,"exited":"invalid"}],"unknownDescendants":true}',
     ]) {
       await writeFile(`${dir}.leftover-processes.json`, text);
       await expect(assertNoLeftoverProcesses(dir)).rejects.toThrow(
@@ -318,5 +326,15 @@ describe('正常に終了したアプリの子孫の確認', () => {
     );
     expect(isAlive(child)).toBe(false);
     expect(await hasLeftoverProcesses(dir)).toBe(false);
+  });
+});
+
+describe('ps の経過時間の変換', () => {
+  test('macOS と Linux の ps の etime の形式（[[日-]時:]分:秒）を秒にする', () => {
+    expect(parseElapsedSeconds('01:05')).toBe(65);
+    expect(parseElapsedSeconds('02:01:05')).toBe(2 * 3600 + 65);
+    expect(parseElapsedSeconds('3-02:01:05')).toBe(3 * 86400 + 2 * 3600 + 65);
+    expect(parseElapsedSeconds('abc')).toBeNaN();
+    expect(parseElapsedSeconds(undefined)).toBeNaN();
   });
 });

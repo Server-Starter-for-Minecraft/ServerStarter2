@@ -44,16 +44,24 @@ type ProcessTable = Map<number, { ppid: number; created: number }>;
 /**
  * 作成時刻の誤差（ミリ秒）
  *
+ * Windows では作成時刻をそのまま読むため，同じプロセスは常に同じ値になる（誤差は無い）。
  * Windows 以外では経過秒数（切り捨て）と ps の実行の後の時刻から求めるため，求めるたびに最大で 1 秒と ps の実行時間ほどずれる。
  * 同じプロセスとみなす作成時刻の差，および子とみなす親との作成時刻の差に使う
  */
-const CREATED_TOLERANCE = process.platform === 'win32' ? 1000 : 3000;
+const CREATED_TOLERANCE = process.platform === 'win32' ? 0 : 3000;
 
 /** 強制終了したプロセスが終了するまで待つ時間 */
 const KILL_TIMEOUT = 30_000;
 
 /** アプリの終了後に，子孫のプロセス（サーバーの Java など）が自ら終了するまで待つ時間 */
 const EXIT_GRACE = 30_000;
+
+/**
+ * アプリの終了後に，子孫のプロセスの確認と強制終了にかかる時間の上限（フィクスチャの後始末の制限時間に使う）
+ *
+ * 自ら終了するのを待つ時間と，強制終了した後に終了を待つ時間に，一覧（PowerShell の起動）にかかる時間の余裕を足す
+ */
+export const PROCESS_CLEANUP_TIMEOUT = EXIT_GRACE + KILL_TIMEOUT + 30_000;
 
 /** 親が終了しても，子の親の ID が書き換わらず子孫を辿れるか（Windows 以外では init などに付け替えられる） */
 const canTraceOrphans = process.platform === 'win32';
@@ -230,12 +238,20 @@ export async function killProcessTree(
  *
  * 親が終了すると，Windows 以外の OS では子孫を辿れなくなるため，終了させる前に一覧しておく
  *
+ * 終了させた後に一覧する場合は，終了を検知した時刻を渡す（終了したプロセスの子孫は，Windows でだけ辿れる）
+ *
  * @param pid プロセスの ID
  * @param userDataDir そのプロセスが使っている userData
+ * @param exitedAt プロセスが既に終了している場合，終了を検知した時刻
  * @returns プロセスとその子孫
+ * @throws 一覧できない場合，または終了済みのプロセスの子孫を辿れない場合
  */
-export async function snapshotProcessTree(pid: number, userDataDir: string) {
-  return findTargets(pid, userDataDir);
+export async function snapshotProcessTree(
+  pid: number,
+  userDataDir: string,
+  exitedAt?: number
+) {
+  return findTargets(pid, userDataDir, exitedAt);
 }
 
 /**
@@ -357,12 +373,19 @@ async function waitForExit(
   kill = true
 ) {
   const deadline = Date.now() + timeout;
+  // 一度見つけた子孫も起点にする（その子孫が終了した後も，その子孫が作った孫を辿れるようにする）
+  const known = [...targets];
   for (;;) {
     const table = await listProcesses();
+    // 同じ時点で同じ ID のプロセスは 1 つだけのため，ID で重複を除く
     const alive = [
-      ...targets.filter((p) => isRunning(p, table)),
-      ...listDescendants(targets, table),
-    ];
+      ...known.filter((p) => isRunning(p, table)),
+      ...listDescendants(known, table),
+    ].filter((p, i, all) => all.findIndex((q) => q.pid === p.pid) === i);
+    for (const p of alive) {
+      // Windows 以外では作成時刻を一覧のたびに求め直してずれるため，誤差の範囲で同じプロセスとみなす
+      if (!known.some((k) => isSameProcess(k, p))) known.push(p);
+    }
     if (alive.length === 0 || Date.now() >= deadline) return alive;
     // 一覧の直後に生まれた子孫も強制終了する
     if (kill) await killAll(alive.map((p) => p.pid));
@@ -392,7 +415,20 @@ function isRunning(target: ProcessIdentity, table: ProcessTable) {
   const found = table.get(target.pid);
   return (
     found !== undefined &&
-    Math.abs(found.created - target.created) <= CREATED_TOLERANCE
+    isSameProcess(target, { pid: target.pid, created: found.created })
+  );
+}
+
+/**
+ * 同じプロセスか（ID が同じで，作成時刻の差が誤差の範囲）
+ *
+ * @param a プロセス
+ * @param b プロセス
+ * @returns 同じプロセスなら true
+ */
+function isSameProcess(a: ProcessIdentity, b: ProcessIdentity) {
+  return (
+    a.pid === b.pid && Math.abs(a.created - b.created) <= CREATED_TOLERANCE
   );
 }
 
@@ -462,18 +498,39 @@ async function listProcesses(): Promise<ProcessTable> {
           // 作成時刻の無いプロセス（System など）は 0 とする
           'Get-CimInstance Win32_Process | ForEach-Object { "$($_.ProcessId) $($_.ParentProcessId) $(if ($_.CreationDate) { ([DateTimeOffset]$_.CreationDate).ToUnixTimeMilliseconds() } else { 0 })" }',
         ])
-      : await promisify(execFile)('ps', ['-A', '-o', 'pid=,ppid=,etimes=']);
-  // 経過秒数は ps の実行時点のものなので，実行の後の時刻から引く
+      : // 経過秒数の etimes は macOS の ps に無いため，どちらにもある etime（[[日-]時:]分:秒）を使う
+        await promisify(execFile)('ps', ['-A', '-o', 'pid=,ppid=,etime=']);
+  // 経過時間は ps の実行時点のものなので，実行の後の時刻から引く
   const now = Date.now();
   const table: ProcessTable = new Map();
   for (const line of stdout.split('\n')) {
-    const [pid, ppid, time] = line.trim().split(/\s+/).map(Number);
-    if (![pid, ppid, time].every(Number.isInteger)) continue;
-    // Windows 以外では作成からの経過秒数から求める
-    const created = process.platform === 'win32' ? time : now - time * 1000;
+    const [pidText, ppidText, timeText] = line.trim().split(/\s+/);
+    const pid = Number(pidText);
+    const ppid = Number(ppidText);
+    // Windows 以外では作成からの経過時間から求める
+    const created =
+      process.platform === 'win32'
+        ? Number(timeText)
+        : now - parseElapsedSeconds(timeText) * 1000;
+    if (![pid, ppid, created].every(Number.isInteger)) continue;
     table.set(pid, { ppid, created });
   }
   return table;
+}
+
+/**
+ * ps の経過時間（`[[日-]時:]分:秒`）を秒に変換する
+ *
+ * @param text 経過時間
+ * @returns 秒（形式が違えば NaN）
+ */
+export function parseElapsedSeconds(text: string | undefined) {
+  const match = /^(?:(?:(\d+)-)?(\d+):)?(\d+):(\d+)$/.exec(text ?? '');
+  if (match === null) return NaN;
+  const [days, hours, minutes, seconds] = match
+    .slice(1)
+    .map((x) => Number(x ?? 0));
+  return ((days * 24 + hours) * 60 + minutes) * 60 + seconds;
 }
 
 /**
@@ -529,7 +586,11 @@ function isLeftoverRecord(value: unknown): value is LeftoverRecord {
         'pid' in p &&
         Number.isInteger(p.pid) &&
         'created' in p &&
-        Number.isInteger(p.created)
+        Number.isInteger(p.created) &&
+        // 終了の時刻は省略できるが，あれば整数でなければならない（不正な値では子孫の判定がすべて偽になり，子孫を見逃すため）
+        (!('exited' in p) ||
+          p.exited === undefined ||
+          Number.isInteger(p.exited))
     )
   );
 }
