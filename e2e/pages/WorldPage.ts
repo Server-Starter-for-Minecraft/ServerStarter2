@@ -68,10 +68,20 @@ export class WorldPage {
     await this.iconDialog.getByRole('button', { name: '画像を選択' }).click();
   }
 
-  /** 選んだ画像をアイコンとして登録する */
+  /**
+   * 選んだ画像をアイコンとして登録する
+   *
+   * 登録のボタンは画像の切り抜きが終わるまで無効になるが，画像を選んだ直後は，切り抜きが始まるまでの間だけ一時的に押せる。
+   * 有効と判定してから押すまでの間に無効になると，押しても閉じないため，閉じるまで押し直す
+   * （アプリ側で選んだ直後から無効にすれば，切り抜きが終わるのを待つ形に戻せる）
+   * （登録できない退行では閉じないため，失敗として検知できる）
+   */
   async registerIcon() {
-    await this.iconDialog.getByRole('button', { name: '登録' }).click();
-    await expect(this.iconDialog).toBeHidden();
+    const register = this.iconDialog.getByRole('button', { name: '登録' });
+    await expect(async () => {
+      if (await register.isVisible()) await register.click({ timeout: 2_000 });
+      await expect(this.iconDialog).toBeHidden({ timeout: 2_000 });
+    }).toPass({ timeout: 15_000 });
   }
 
   /**

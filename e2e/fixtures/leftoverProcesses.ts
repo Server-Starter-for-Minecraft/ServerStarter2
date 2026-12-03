@@ -297,6 +297,28 @@ export async function confirmTreeExited(
 }
 
 /**
+ * 終了したアプリが残した子孫のプロセスを，終了後に一覧して確かめる（終了させる前に一覧できなかった場合に使う）
+ *
+ * `confirmTreeExited` と同じく，待っても残っていれば強制終了したうえで失敗させる（強制終了で片付けたことを成功として扱わない）。
+ * 終了したプロセスの子孫を辿れない OS や，一覧できない場合は，記録を残して失敗させる
+ *
+ * @param pid 終了したアプリのプロセスの ID
+ * @param userDataDir そのプロセスが使っていた userData
+ * @param exitedAt アプリの終了を検知した時刻
+ * @param grace 自ら終了するまで待つ時間
+ * @throws 子孫が残っていた場合，または終了を確かめられない場合
+ */
+export async function confirmExitedTree(
+  pid: number,
+  userDataDir: string,
+  exitedAt: number | undefined,
+  grace = EXIT_GRACE
+) {
+  const tree = await findTargets(pid, userDataDir, exitedAt);
+  await confirmTreeExited(tree, userDataDir, grace);
+}
+
+/**
  * 強制終了するプロセス（プロセス自体と，その子孫）を探す
  *
  * @param pid プロセスの ID
@@ -473,10 +495,12 @@ function listDescendants(roots: ProcessIdentity[], table: ProcessTable) {
         (parent.exited === undefined ||
           info.created <= parent.exited + CREATED_TOLERANCE);
       // ID の再利用で親子関係が循環していても止まるよう，一度見たプロセスは辿らない
-      const seen =
-        roots.some((p) => p.pid === pid) || result.some((p) => p.pid === pid);
-      if (!isChild || seen) continue;
+      // 同じ ID でも作成時刻の違う（ID が再利用された）プロセスは，別のプロセスとして辿る
       const child = { pid, created: info.created };
+      const seen =
+        roots.some((p) => isSameProcess(p, child)) ||
+        result.some((p) => isSameProcess(p, child));
+      if (!isChild || seen) continue;
       result.push(child);
       queue.push(child);
     }

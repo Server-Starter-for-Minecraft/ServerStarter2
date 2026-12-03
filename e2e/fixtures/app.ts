@@ -21,6 +21,7 @@ import { FirstLaunch } from '../pages/FirstLaunch';
 import { MainLayout } from '../pages/MainLayout';
 import {
   assertNoLeftoverProcesses,
+  confirmExitedTree,
   confirmTreeExited,
   hasLeftoverProcesses,
   identifyProcess,
@@ -155,15 +156,13 @@ export class AppSession {
         // （強制終了が必要なら失敗させる。辿れない OS では記録を残して失敗する）
         // 終了後の一覧の失敗も含め，終了前の一覧に失敗した理由と合わせて伝える
         const pid = this.pid;
-        await (async () => {
-          const after =
-            pid === undefined
-              ? []
-              : await snapshotProcessTree(pid, this.userDataDir, this.exitedAt);
-          await confirmTreeExited(after, this.userDataDir);
-        })().catch((e: unknown) => {
-          throw new AggregateError([snapshot.error, e], String(e));
-        });
+        if (pid !== undefined) {
+          await confirmExitedTree(pid, this.userDataDir, this.exitedAt).catch(
+            (e: unknown) => {
+              throw new AggregateError([snapshot.error, e], String(e));
+            }
+          );
+        }
         return;
       }
       // 終了したアプリ自体には，終了を検知した時刻を付ける（その後に ID を再利用したプロセスの子を子孫とみなさないため）

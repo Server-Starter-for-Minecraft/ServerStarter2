@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { onTestFinished } from 'vitest';
 import {
   assertNoLeftoverProcesses,
+  confirmExitedTree,
   confirmTreeExited,
   hasLeftoverProcesses,
   identifyProcess,
@@ -191,6 +192,21 @@ describe('userData を使うプロセスの記録', () => {
     await expect(assertNoLeftoverProcesses(dir)).resolves.toBeUndefined();
   });
 
+  test('作成時刻がわずかに違うプロセスは，Windows では記録したプロセスとはみなさない（Windows 以外は誤差の範囲で同じとみなす）', async () => {
+    const dir = await tempUserDataDir();
+    const { identity } = await spawnLongRunning();
+    await recordLeftoverProcesses(dir, {
+      processes: [{ pid: identity.pid, created: identity.created - 500 }],
+      unknownDescendants: false,
+    });
+    // Windows では作成時刻をそのまま読むため誤差を許さず，Windows 以外は経過時間から求めるため誤差を許す
+    const removable = await assertNoLeftoverProcesses(dir).then(
+      () => true,
+      () => false
+    );
+    expect(removable).toBe(process.platform === 'win32');
+  });
+
   test('記録したプロセスが終了していても，残った子孫のプロセスが動いている間は削除を止め，子孫の終了を確かめられれば削除を許す', async () => {
     const dir = await tempUserDataDir();
     const { parent, child } = await spawnWithChild();
@@ -326,6 +342,23 @@ describe('正常に終了したアプリの子孫の確認', () => {
     );
     expect(isAlive(child)).toBe(false);
     expect(await hasLeftoverProcesses(dir)).toBe(false);
+  });
+
+  test('終了の前に一覧できなかった場合も，終了後に残った子孫を確かめ，強制終了が必要なら失敗させる（辿れない OS では記録を残す）', async () => {
+    const dir = await tempUserDataDir();
+    const { parent, child } = await spawnWithChild();
+    // 起動時と同じく，アプリのプロセスを記録しておく（終了後に子孫を辿る手がかり）
+    await protectUserData(dir);
+    await recordLeftoverProcesses(dir, {
+      processes: [parent.identity],
+      unknownDescendants: true,
+    });
+    await parent.stop();
+    await expect(
+      confirmExitedTree(parent.identity.pid, dir, Date.now(), 1000)
+    ).rejects.toThrow(canTraceOrphans ? '強制終了しました' : '辿れません');
+    expect(isAlive(child)).toBe(!canTraceOrphans);
+    expect(await hasLeftoverProcesses(dir)).toBe(!canTraceOrphans);
   });
 });
 
