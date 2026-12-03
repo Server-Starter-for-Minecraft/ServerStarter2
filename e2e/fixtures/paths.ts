@@ -35,8 +35,10 @@ const BUILD_TOOLS_REJECTED_CHARS = /['#~()]/;
 export function resolveUserDataRoot(): string {
   const root = join(realpathSync.native(tmpdir()), 'ss2-e2e');
   if (BUILD_TOOLS_REJECTED_CHARS.test(root)) {
+    // 一時フォルダは Windows では TEMP / TMP，それ以外では TMPDIR で決まる
+    const envNames = process.platform === 'win32' ? 'TEMP / TMP' : 'TMPDIR';
     throw new Error(
-      `userData を置くフォルダのパスに，Spigot の BuildTools が拒む文字（' # ~ ( )）が含まれます（${root}）。環境変数 TEMP / TMP を変更してください`
+      `userData を置くフォルダのパスに，Spigot の BuildTools が拒む文字（' # ~ ( )）が含まれます（${root}）。環境変数 ${envNames} を変更してください`
     );
   }
   return root;
