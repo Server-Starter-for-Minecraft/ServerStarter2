@@ -10,6 +10,7 @@ import {
   hasLeftoverProcesses,
   identifyProcess,
   killProcessTree,
+  listDescendants,
   parseElapsedSeconds,
   protectUserData,
   recordLeftoverProcesses,
@@ -359,6 +360,21 @@ describe('正常に終了したアプリの子孫の確認', () => {
     ).rejects.toThrow(canTraceOrphans ? '強制終了しました' : '辿れません');
     expect(isAlive(child)).toBe(!canTraceOrphans);
     expect(await hasLeftoverProcesses(dir)).toBe(!canTraceOrphans);
+  });
+});
+
+describe('子孫のプロセスの一覧', () => {
+  test('同じ親の新しい子が，以前に見つけた子の ID を再利用していても，別のプロセスとして子孫に含める', () => {
+    const parent = { pid: 100, created: 0 };
+    // 以前に見つけた子（終了済み）と，同じ ID を再利用した新しい子
+    const previousChild = { pid: 200, created: 10_000 };
+    const table = new Map([
+      [100, { ppid: 1, created: 0 }],
+      [200, { ppid: 100, created: 60_000 }],
+    ]);
+    expect(listDescendants([parent, previousChild], table)).toEqual([
+      { pid: 200, created: 60_000 },
+    ]);
   });
 });
 

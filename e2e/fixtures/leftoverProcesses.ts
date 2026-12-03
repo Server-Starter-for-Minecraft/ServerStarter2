@@ -39,7 +39,7 @@ interface LeftoverRecord {
 }
 
 /** 動いているプロセスの一覧（ID から，親の ID と作成時刻） */
-type ProcessTable = Map<number, { ppid: number; created: number }>;
+export type ProcessTable = Map<number, { ppid: number; created: number }>;
 
 /**
  * 作成時刻の誤差（ミリ秒）
@@ -475,7 +475,7 @@ function isReused(target: ProcessIdentity, table: ProcessTable) {
  * @param table 動いているプロセスの一覧
  * @returns 子孫のプロセス（`roots` は含まない）
  */
-function listDescendants(roots: ProcessIdentity[], table: ProcessTable) {
+export function listDescendants(roots: ProcessIdentity[], table: ProcessTable) {
   const result: ProcessIdentity[] = [];
   const queue = [...roots];
   for (
