@@ -1,7 +1,8 @@
 /**
  * E2E テストで使うパス（ビルド成果物・作業フォルダ・キャッシュ）を解決する
  */
-import { existsSync } from 'node:fs';
+import { existsSync, realpathSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
 /** リポジトリのルート */
@@ -19,6 +20,27 @@ export const workDir = join(repoRoot, 'e2e/work');
 export const sharedCacheDir = process.env.E2E_CACHE_DIR
   ? resolve(process.env.E2E_CACHE_DIR)
   : join(repoRoot, 'e2e/.cache');
+
+/** Spigot の BuildTools が作業フォルダのパスに含まれると実行を拒む文字 */
+const BUILD_TOOLS_REJECTED_CHARS = /['#~()]/;
+
+/**
+ * テストで使う userData を置くフォルダ（一時フォルダの下）
+ *
+ * Windows の一時フォルダは 8.3 形式の短い名前（例：GitHub Actions の `C:\Users\RUNNER~1\...`）で渡されることがある。
+ * `~` を含むパスでは Spigot の BuildTools が起動直後に終了するため，長い名前に展開してから使う
+ *
+ * @throws 展開しても BuildTools が拒む文字が残る場合（Spigot の準備が必ず失敗するため，起動前に止める）
+ */
+export function resolveUserDataRoot(): string {
+  const root = join(realpathSync.native(tmpdir()), 'ss2-e2e');
+  if (BUILD_TOOLS_REJECTED_CHARS.test(root)) {
+    throw new Error(
+      `userData を置くフォルダのパスに，Spigot の BuildTools が拒む文字（' # ~ ( )）が含まれます（${root}）。環境変数 TEMP / TMP を変更してください`
+    );
+  }
+  return root;
+}
 
 /**
  * 起動するアプリの実行ファイル（`bun run build:e2e` の成果物）を返す
