@@ -29,19 +29,22 @@ const BUILD_TOOLS_REJECTED_CHARS = /['#~()]/;
  *
  * Windows の一時フォルダは 8.3 形式の短い名前（例：GitHub Actions の `C:\Users\RUNNER~1\...`）で渡されることがある。
  * `~` を含むパスでは Spigot の BuildTools が起動直後に終了するため，長い名前に展開してから使う
- *
- * @throws 展開しても BuildTools が拒む文字が残る場合（Spigot の準備が必ず失敗するため，起動前に止める）
  */
-export function resolveUserDataRoot(): string {
-  const root = join(realpathSync.native(tmpdir()), 'ss2-e2e');
-  if (BUILD_TOOLS_REJECTED_CHARS.test(root)) {
-    // 一時フォルダは Windows では TEMP / TMP，それ以外では TMPDIR で決まる
-    const envNames = process.platform === 'win32' ? 'TEMP / TMP' : 'TMPDIR';
-    throw new Error(
-      `userData を置くフォルダのパスに，Spigot の BuildTools が拒む文字（' # ~ ( )）が含まれます（${root}）。環境変数 ${envNames} を変更してください`
-    );
-  }
-  return root;
+export const userDataRoot = join(realpathSync.native(tmpdir()), 'ss2-e2e');
+
+/**
+ * userData の置き場所のパスで Spigot をビルドできない理由
+ *
+ * 展開しても BuildTools が拒む文字が残る場合，Spigot の準備は必ず失敗する。
+ * Spigot と関係のないテストは実行できるよう，Spigot を準備するテストだけがこれを確かめる
+ *
+ * @returns ビルドできない場合はその理由（ビルドできる場合は undefined）
+ */
+export function spigotUnbuildableReason(): string | undefined {
+  if (!BUILD_TOOLS_REJECTED_CHARS.test(userDataRoot)) return undefined;
+  // 一時フォルダは Windows では TEMP / TMP，それ以外では TMPDIR で決まる
+  const envNames = process.platform === 'win32' ? 'TEMP / TMP' : 'TMPDIR';
+  return `userData を置くフォルダのパスに，Spigot の BuildTools が拒む文字（' # ~ ( )）が含まれます（${userDataRoot}）。環境変数 ${envNames} を変更してください`;
 }
 
 /**

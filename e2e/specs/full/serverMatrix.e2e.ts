@@ -5,6 +5,7 @@
  * 複数のサーバーを同時に動かしたときの画面（ワールドごとの EULA の確認・コンソール）を確認する
  */
 import { expect, test } from '../../fixtures/app';
+import { spigotUnbuildableReason } from '../../fixtures/paths';
 import { ConsoleTab } from '../../pages/ConsoleTab';
 import { OthersTab, PropertyTab } from '../../pages/Tabs';
 import { WorldPage } from '../../pages/WorldPage';
@@ -12,6 +13,7 @@ import {
   MAX_PARALLEL,
   SERVER_TYPES,
   SERVER_WAVES,
+  type ServerType,
   splitKnownIssues,
 } from '../../serverMatrix';
 
@@ -56,6 +58,37 @@ async function collectFailure(label: string, body: () => Promise<void>) {
 }
 
 /**
+ * 種類とバージョンから，テストで作るワールドの名前を決める
+ *
+ * @param type サーバーの種類
+ * @param version バージョン
+ */
+function worldName(type: ServerType, version: string) {
+  return `${type}_${version}`.replaceAll('.', '_');
+}
+
+/**
+ * 実行環境のために準備できない種類を外し，その種類の失敗として返す
+ *
+ * userData の置き場所のパスで Spigot をビルドできない環境では，Spigot だけを失敗にして，同じ波の他の種類は確認する
+ *
+ * @param types 起動する種類
+ * @param version 起動するバージョン（失敗に付けるワールド名に使う）
+ * @returns 起動できる種類と，外した種類の失敗の内容
+ */
+function excludeUnbuildable(types: readonly ServerType[], version: string) {
+  const reason = spigotUnbuildableReason();
+  if (reason === undefined || !types.includes('spigot')) {
+    return { buildable: types, failures: [] };
+  }
+  return {
+    buildable: types.filter((type) => type !== 'spigot'),
+    // 他の種類の失敗（`collectFailure`）と同じく，ワールド名を付ける
+    failures: [`${worldName('spigot', version)}: ${reason}`],
+  };
+}
+
+/**
  * 表示中のワールドのサーバーが動いていれば停止する
  *
  * @param consoleTab サーバーのタブ
@@ -74,7 +107,7 @@ for (const wave of SERVER_WAVES) {
     const consoleTab = new ConsoleTab(page);
 
     // 既知の不具合で起動できない種類は外し，結果に Issue を記録する
-    const { types, issues } = splitKnownIssues(wave);
+    const { types: candidates, issues } = splitKnownIssues(wave);
     for (const { type, issue } of issues) {
       test.info().annotations.push({
         type: 'known-issue',
@@ -82,10 +115,14 @@ for (const wave of SERVER_WAVES) {
       });
     }
 
-    // 種類ごとにワールドを用意する
-    const names = types.map((type) =>
-      `${type}_${wave.version}`.replaceAll('.', '_')
+    // 実行環境のために準備できない種類は外し，失敗として記録する
+    const { buildable: types, failures: unbuildable } = excludeUnbuildable(
+      candidates,
+      wave.version
     );
+
+    // 種類ごとにワールドを用意する
+    const names = types.map((type) => worldName(type, wave.version));
     for (const [i, type] of types.entries()) {
       await session.layout.createWorld();
       await world.rename(names[i]);
@@ -99,7 +136,7 @@ for (const wave of SERVER_WAVES) {
       await world.openTab('ホーム');
     }
 
-    const failures: string[] = [];
+    const failures: string[] = [...unbuildable];
     for (const group of chunk(names, MAX_PARALLEL)) {
       // すべてのサーバーを起動してから EULA に同意する（準備処理を並行して進める）
       for (const name of group) {

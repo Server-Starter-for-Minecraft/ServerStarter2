@@ -32,11 +32,7 @@ import {
   snapshotProcessTree,
 } from './leftoverProcesses';
 import { installNativeStubs } from './nativeStubs';
-import {
-  appExecutablePath,
-  resolveUserDataRoot,
-  sharedCacheDir,
-} from './paths';
+import { appExecutablePath, sharedCacheDir, userDataRoot } from './paths';
 
 /**
  * 画面の大きさ（実行環境の画面解像度に左右されないよう固定する）
@@ -63,7 +59,6 @@ const SHARED_CACHE_ENTRIES = ['bin/runtime', 'versions'];
  * そのフォルダが削除されていればランタイムを導入し直し，残っていれば別のテストのフォルダを参照してしまう。
  * そのため，userData は常に同じパスを使い，テストの開始時に空にする（テストは 1 つずつ実行する。`playwright.config.ts` の workers）
  */
-const userDataRoot = resolveUserDataRoot();
 const userDataPath = join(userDataRoot, 'userData');
 
 /** 起動の設定 */
