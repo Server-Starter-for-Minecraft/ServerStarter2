@@ -22,6 +22,21 @@ export const FRONTEND_FILES = ['src/**/*.ts', 'src/**/*.vue'];
 export const SHARED_FILES = ['src-public/**/*.ts'];
 
 /**
+ * バックエンドの循環 import の検査（`import-x/no-cycle`）の設定
+ *
+ * 循環した各モジュールは，初期化の順序によって未初期化の値を参照しうる。
+ * さらに循環の中でトップレベルの await を使うと，バンドルしたメインプロセスで初期化が互いを待ち合って止まる
+ * （テストはネイティブの ES Module として動くため起きず，テストでは検出できない）。
+ * - 型のみの import（`import type`）は実行時に読み込まないため，ルールの既定の動作で対象外となる
+ * - 外部パッケージの中の循環はこのリポジトリで直せないため対象外とする
+ * - 動的な import（`import()`）を含む循環も報告する（読み込みを遅らせても，実行時にはモジュールが相互に依存するため）。
+ *   循環は，依存の少ないモジュールへの切り出し（util/network/ipFormat・util/binary/decode・source/world/registry など）で解消する
+ */
+export const IMPORT_CYCLE_OPTIONS = {
+  ignoreExternal: true,
+};
+
+/**
  * 型アサーション（`as`）を使ってよい関数（`@typescript-eslint/consistent-type-assertions` の例外）
  *
  * 値を検証せずに型を付けることになるため，型を作る汎用処理（ジェネリクス・ブランド型の生成）に限る。

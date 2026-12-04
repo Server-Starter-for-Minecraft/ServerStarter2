@@ -348,6 +348,14 @@ describe('WorldHandler サーバー起動時のポート番号', () => {
     expect(isError(result.value)).toBe(false);
   });
 
+  /** 書き込む内容（文字列・バイト列のどちらで渡されても）を文字列として返す */
+  const writtenText = (data: unknown) =>
+    typeof data === 'string'
+      ? data
+      : data instanceof Uint8Array
+        ? new TextDecoder().decode(data)
+        : '';
+
   test('Ngrokの起動に失敗し，ポート番号を戻せなかった場合はその失敗も返す', async () => {
     const { handler } = await createWorld(true);
 
@@ -359,8 +367,7 @@ describe('WorldHandler サーバー起動時のポート番号', () => {
       .spyOn(promises, 'writeFile')
       .mockImplementation(async (file, data, options) =>
         String(file).endsWith('server.properties') &&
-        data instanceof Uint8Array &&
-        new TextDecoder().decode(data).includes(`server-port=${USER_PORT}`)
+        writtenText(data).includes(`server-port=${USER_PORT}`)
           ? Promise.reject(
               Object.assign(new Error('EACCES'), { code: 'EACCES' })
             )

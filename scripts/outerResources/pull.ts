@@ -58,7 +58,7 @@ export function createDistributionReader(source: string): DistributionReader {
     if (isError(realRoot)) return realRoot;
     if (isError(realFile)) return realFile;
     if (!realFile.isWithin(realRoot)) return outside;
-    return file.read();
+    return BytesData.fromPath(file);
   };
 }
 

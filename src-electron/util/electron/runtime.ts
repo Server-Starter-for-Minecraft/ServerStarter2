@@ -29,10 +29,8 @@ function isElectronModule(loaded: unknown): loaded is ElectronModule {
  *
  * Electron のメインプロセスで実行している場合のみ `electron` を読み込む
  * （`ELECTRON_RUN_AS_NODE` で起動した Node.js などでは，`electron` は実行ファイルのパスの文字列になるため読み込まない）。
- * 共通基盤は互いに循環して import しているため，ここで `await import('electron')`（モジュールの読み込み時の await）を使うと，
- * メインプロセスのバンドル（Rolldown）では循環した各モジュールの読み込みが互いの完了を待ち合って止まり，アプリが起動しなくなる。
- * （ネイティブの ES Module で動くテスト・スクリプトでは起きないため，テストでは検出できない）
- * そのため，同期的に読み込める require を使う
+ * バックエンドではモジュールの読み込み時の await（`await import('electron')` など）を禁止している
+ * （理由は eslint-rules/rules/no-top-level-await.js を参照）ため，同期的に読み込める require を使う
  *
  * @returns Electron の API（Electron のメインプロセス以外では undefined）
  */

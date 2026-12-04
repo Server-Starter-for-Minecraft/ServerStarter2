@@ -13,7 +13,7 @@ const gunzipAsync = promisify(zlibGunzip);
 export class gzip {
   // ファイルからgzipを生成
   static async fromFile(path: Path): Promise<Failable<BytesData>> {
-    const content = await path.read();
+    const content = await BytesData.fromPath(path);
     if (isError(content)) return content;
 
     return this.fromData(content);
@@ -21,7 +21,7 @@ export class gzip {
 
   // gzipから元のファイルを生成
   static async unpackFile(path: Path): Promise<Failable<BytesData>> {
-    const content = await path.read();
+    const content = await BytesData.fromPath(path);
     if (isError(content)) return content;
 
     return this.unpackData(content);

@@ -1,18 +1,16 @@
 import { createHash } from 'crypto';
 import { promises } from 'fs';
 import prismarineNbt from 'prismarine-nbt';
-import sharp from 'sharp';
 import { z } from 'zod';
 import { ImageURI } from 'app/src-electron/schema/brands';
 import { isError, isValid } from 'app/src-electron/util/error/error';
 import { electron } from '../electron/runtime';
 import { errorMessage } from '../error/construct';
-import { fromRuntimeError } from '../error/error';
-import { Failable, safeExec, safeExecAsync } from '../error/failable';
+import { Failable, safeExecAsync } from '../error/failable';
 import { utilLoggers } from '../utilLogger';
 import { asBrand } from '../zod/brand';
+import { decodeJson } from './decode';
 import { Path } from './path';
-import { Png } from './png';
 
 const loggers = () => utilLoggers().BytesData;
 
@@ -95,17 +93,8 @@ export class BytesData {
     });
     logger.trace('start');
 
-    // ファイルが存在しない場合はエラー
-    if (!(await path.exists()))
-      return errorMessage.data.path.notFound({
-        type: 'file',
-        path: path.path,
-      });
-
-    // 読み込みの失敗（例外）は Failable に変換する
-    const buffer = await safeExecAsync(async () =>
-      promises.readFile(path.path)
-    );
+    // ファイルが存在しない・読み込めない場合はエラー
+    const buffer = await path.readBuffer();
     if (isError(buffer)) {
       logger.error(buffer);
       return buffer;
@@ -291,17 +280,7 @@ export class BytesData {
     validator: z.ZodType<T>,
     encoding = 'utf-8'
   ): Promise<Failable<T>> {
-    const parsed = safeExec((): unknown =>
-      JSON.parse(new TextDecoder(encoding).decode(this.data))
-    );
-    if (isError(parsed)) return parsed;
-    const result = validator.safeParse(parsed);
-    if (!result.success) return fromRuntimeError(result.error);
-    return result.data;
-  }
-
-  async png(): Promise<Failable<Png>> {
-    return safeExec(() => new Png(sharp(this.data)));
+    return decodeJson(this.data, validator, encoding);
   }
 
   /**
@@ -399,7 +378,6 @@ if (import.meta.vitest) {
         'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAYAAADED76LAAAACXBIWXMAAAsTAAALEwEAmpwYAAAARElEQVR4nGNI9rT5jw3vZRAG0wz4JFEUfNgwAYxBkiAaRQG6JAyDFcAkkCVjwv////XrF5iNUwEIgBWgG4uOwSbgUwAA9rumUIV0HXQAAAAASUVORK5CYII=';
       const data4 = await BytesData.fromBase64URI(base64uri);
       assertOk(data4);
-      expect(isError(await data4.png())).toBe(false);
       expect(
         isError(await data4.write(workPath.child('sample.png').path))
       ).toBe(false);

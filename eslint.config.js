@@ -23,6 +23,7 @@ import {
   FAILABLE_HANDLERS,
   FRONTEND_FILES,
   FRONTEND_LAYERS,
+  IMPORT_CYCLE_OPTIONS,
   LINT_EXCEPTIONS,
   MOCKABLE_BOUNDARIES,
   RESTRICTED_BUILTIN_MODULES,
@@ -89,6 +90,27 @@ const RESTRICTED_SYNTAX = [
       "VariableDeclarator[init.object.type='MetaProperty'][init.property.name='vitest']",
     message:
       'import.meta.vitest からテストの関数を取り出さず，グローバルの describe / test / expect / vi を使ってください',
+  },
+];
+
+/**
+ * 循環 import の検査（import-x/no-cycle）が依存をたどれない import の書き方の制限
+ *
+ * import-x/no-cycle は，次の書き方の import を依存として扱わないため，循環を検出できない。
+ * バックエンドではこれらを使わず，検査の抜け道にならないようにする
+ */
+const IMPORT_CYCLE_SYNTAX = [
+  // 名前を取り込まない import（`import './x'`）は，型のみの import と同じく検査の対象外になる
+  {
+    selector: "ImportDeclaration[importKind='value'][specifiers.length=0]",
+    message:
+      '副作用だけの import（`import "./x"`）は循環 import の検査の対象外になるため，使う名前を明示して import してください',
+  },
+  // テンプレートリテラルの動的な import は，文字列リテラルと違い依存として記録されない
+  {
+    selector: "ImportExpression[source.type='TemplateLiteral']",
+    message:
+      '動的な import のモジュール名は文字列リテラルで書いてください（テンプレートリテラルは循環 import の検査の対象外になる）',
   },
 ];
 
@@ -224,6 +246,21 @@ const baseConfig = tseslint.config(
         'error',
         { blockingModules: BLOCKING_MODULES },
       ],
+    },
+  },
+
+  // ---- モジュールの読み込み（バンドルしたメインプロセスの初期化を止めない） ----
+  // テスト・Bun のスクリプトはネイティブの ES Module として動くため，バンドル後にだけ起きる問題はテストで検出できない。
+  // テストはバンドルしないため対象外とする（in-source テストは各ルールの中・依存のたどり方で対象外としている）
+  // （src-public はバックエンドからも読み込まれバンドルされるため，あわせて対象とする）
+  {
+    files: [...BACKEND_FILES, ...SHARED_FILES],
+    ignores: TEST_FILES,
+    rules: {
+      // トップレベルの await を禁止する（理由は eslint-rules/rules/no-top-level-await.js を参照）
+      'serverstarter/no-top-level-await': 'error',
+      // 実行時の循環 import を禁止する（設定の理由は eslint-rules/config.js の IMPORT_CYCLE_OPTIONS を参照）
+      'import-x/no-cycle': ['error', IMPORT_CYCLE_OPTIONS],
     },
   },
 
@@ -453,6 +490,18 @@ const baseConfig = tseslint.config(
       ],
     },
   },
+  // バックエンド（とバックエンドからも読み込む src-public）では，循環 import の検査の抜け道になる書き方も禁止する
+  {
+    files: [...BACKEND_FILES, ...SHARED_FILES],
+    ignores: TEST_FILES,
+    rules: {
+      'serverstarter/no-restricted-syntax': [
+        'error',
+        ...RESTRICTED_SYNTAX,
+        ...IMPORT_CYCLE_SYNTAX,
+      ],
+    },
+  },
   // テストの共通の準備（setupFiles）は，テストの関数の外で後処理の検証を行う
   {
     files: ['test/setup/**'],
@@ -469,6 +518,7 @@ const baseConfig = tseslint.config(
       'serverstarter/no-restricted-syntax': [
         'error',
         ...RESTRICTED_SYNTAX,
+        ...IMPORT_CYCLE_SYNTAX,
         {
           selector: restrictedDynamicImportSelector(RESTRICTED_BUILTIN_MODULES),
           message:
@@ -485,6 +535,10 @@ const baseConfig = tseslint.config(
 
     settings: {
       'import-x/resolver-next': [createTypeScriptImportResolver()],
+      // 依存先のファイルを解析する対象の拡張子と，その解析に使うパーサー
+      // （import-x/no-cycle が依存をたどるのに使う。指定しないと .ts の依存先を解析できず，循環を検出できない）
+      'import-x/extensions': ['.ts', '.js'],
+      'import-x/parsers': { '@typescript-eslint/parser': ['.ts'] },
     },
 
     languageOptions: {

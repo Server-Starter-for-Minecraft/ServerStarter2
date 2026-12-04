@@ -56,6 +56,12 @@ import {
 } from './local';
 import { validateNewWorldName } from './name';
 import { getOpDiff } from './players';
+import {
+  addWorldHandler,
+  allWorldHandlers,
+  getWorldHandler,
+  removeWorldHandler,
+} from './registry';
 import { worldContainerToPath } from './worldContainer';
 
 /**
@@ -265,8 +271,6 @@ type ReadyRunContext = {
 
 /** ワールドの(取得/保存)/サーバーの実行を担うクラス */
 export class WorldHandler {
-  private static worldHandlerMap: Record<WorldID, WorldHandler> = {};
-
   promiseSpooler: PromiseSpooler;
   name: WorldName;
   container: WorldContainer;
@@ -292,9 +296,7 @@ export class WorldHandler {
 
   /** 起動中のワールドが一つでもあるかどうか */
   private static runningWorldExists() {
-    return Object.values(WorldHandler.worldHandlerMap).some(
-      (x) => x.runner !== undefined
-    );
+    return allWorldHandlers().some((x) => x.runner !== undefined);
   }
 
   /** WorldAbbr/WorldNewができた段階でここに登録し、idを生成 */
@@ -305,13 +307,13 @@ export class WorldHandler {
       return registered.id;
     }
     const id = genUUIDOf(WorldID);
-    WorldHandler.worldHandlerMap[id] = new WorldHandler(id, name, container);
+    addWorldHandler(new WorldHandler(id, name, container));
     return id;
   }
 
   /** 指定したコンテナ・名前で登録済みのハンドラを返す（未登録の場合はundefined） */
   private static findRegistered(name: WorldName, container: WorldContainer) {
-    return Object.values(WorldHandler.worldHandlerMap).find(
+    return allWorldHandlers().find(
       (value) => value.container == container && value.name == name
     );
   }
@@ -344,7 +346,7 @@ export class WorldHandler {
     if (WorldHandler.isRegistered(name, container))
       return errorMessage.value.worldName.alreadyUsed({ value: name });
     const id = WorldHandler.register(name, container);
-    return WorldHandler.worldHandlerMap[id];
+    return getWorldHandler(id, name, container);
   }
 
   // worldIDからWorldHandlerを取得する
@@ -353,9 +355,7 @@ export class WorldHandler {
     name?: WorldName,
     container?: WorldContainer
   ): Failable<WorldHandler> {
-    if (!(id in WorldHandler.worldHandlerMap))
-      return errorMessage.core.world.invalidWorldId({ id, container, name });
-    return WorldHandler.worldHandlerMap[id];
+    return getWorldHandler(id, name, container);
   }
 
   /** 現在のワールドの保存場所を返す */
@@ -825,7 +825,7 @@ export class WorldHandler {
     const result = await failabilify(async () => this.getSavePath().remove())();
     if (isError(result)) return withError(result);
 
-    delete WorldHandler.worldHandlerMap[this.id];
+    removeWorldHandler(this.id);
     return withError(undefined);
   }
 
@@ -860,7 +860,7 @@ export class WorldHandler {
         })
         .error(removed);
     }
-    delete WorldHandler.worldHandlerMap[handler.id];
+    removeWorldHandler(handler.id);
   }
 
   /** ワールドを複製 */
@@ -1070,9 +1070,7 @@ export class WorldHandler {
     let portIsUsed = await portInUse(port);
 
     // サーバーランナーの中で同じポートを使用しているものがないか確認
-    portIsUsed ||= Object.values(WorldHandler.worldHandlerMap).some(
-      (x) => x.port === port
-    );
+    portIsUsed ||= allWorldHandlers().some((x) => x.port === port);
 
     return !portIsUsed;
   }

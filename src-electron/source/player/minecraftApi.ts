@@ -114,7 +114,7 @@ export async function GetProfile(id: string): Promise<Failable<PlayerProfile>> {
     const slim = skin.metadata?.model === 'slim';
     const skin_image = await BytesData.fromURL(skin.url);
     if (isError(skin_image)) return skin_image;
-    const skin_png = await skin_image.png();
+    const skin_png = await Png.fromBytesData(skin_image);
     if (isError(skin_png)) return skin_png;
     return { uuid: uuid.data, name, slim, skin: skin_png };
   }

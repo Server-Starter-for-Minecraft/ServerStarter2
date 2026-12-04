@@ -21,6 +21,7 @@ import { safeExecAsync } from 'app/src-electron/util/error/failable';
 import { withError } from 'app/src-electron/util/error/witherror';
 import { asyncForEach, asyncMap } from 'app/src-electron/util/obj/objmap';
 import { genUUIDOf } from 'app/src-electron/util/random/uuid';
+import { getWorldHandler } from '../world/registry';
 
 export class ServerAdditionalFiles<T extends Record<string, unknown>> {
   constructor(
@@ -58,8 +59,7 @@ export class ServerAdditionalFiles<T extends Record<string, unknown>> {
         sourcePath = new Path(source.path);
         break;
       case 'world':
-        const { WorldHandler } = await import('../world/handler');
-        const handler = WorldHandler.get(source.id);
+        const handler = getWorldHandler(source.id);
         if (isError(handler)) return handler;
         sourcePath = handler
           .getSavePath()

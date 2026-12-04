@@ -19,14 +19,10 @@ import { InfinitMap } from '../helper/infinitMap';
 import { sleep } from '../promise/sleep';
 import { PromiseSpooler } from '../promise/spool';
 import type { BytesData } from './bytesData';
+import { decodeJson, decodeText } from './decode';
 
 function replaceSep(pathstr: string) {
   return pathstr.replace(/[\\\/]+/, sep).replace(/[\\\/]+$/, '');
-}
-
-const _bytesData = import('./bytesData');
-async function loadBytesData() {
-  return (await _bytesData).BytesData;
 }
 
 export class Path {
@@ -244,13 +240,13 @@ export class Path {
     }
   }
 
-  write = exclusive(this._write);
-  private async _write(
-    content: BytesData,
-    encoding?: BufferEncoding
-  ): Promise<Failable<void>> {
-    // 保存先のフォルダを作れない場合（同名のファイルがある・権限がないなど）も，例外ではなくエラーとして返す
-    // （mkdir は失敗時に例外を投げるため，fs の呼び出しを直接 Failable に変換する。既にある場合は何もしない）
+  /**
+   * 保存先のフォルダ（親のフォルダ）を作る
+   *
+   * 作れない場合（同名のファイルがある・権限がないなど）も，例外ではなくエラーとして返す
+   * （mkdir は失敗時に例外を投げるため，fs の呼び出しを直接 Failable に変換する。既にある場合は何もしない）
+   */
+  private async makeParentDir(): Promise<Failable<void>> {
     const parent = this.parent();
     const made = await safeExecAsync(async () =>
       fs.mkdir(parent._path, { recursive: true })
@@ -261,6 +257,15 @@ export class Path {
         path: parent.path,
       });
     }
+  }
+
+  write = exclusive(this._write);
+  private async _write(
+    content: BytesData,
+    encoding?: BufferEncoding
+  ): Promise<Failable<void>> {
+    const made = await this.makeParentDir();
+    if (isError(made)) return made;
     return content.write(this._path, undefined, encoding);
   }
 
@@ -274,9 +279,18 @@ export class Path {
     content: string,
     encoding: BufferEncoding = 'utf8'
   ): Promise<Failable<void>> {
-    const bytes = await (await loadBytesData()).fromText(content);
-    if (isError(bytes)) return bytes;
-    return this._write(bytes, encoding);
+    // BytesData を経由せずに書き込む（Path が BytesData に依存すると，BytesData → ロガー → Path と循環するため）
+    const made = await this.makeParentDir();
+    if (isError(made)) return made;
+    const written = await safeExecAsync(async () =>
+      fs.promises.writeFile(this._path, content, { encoding })
+    );
+    if (isError(written)) {
+      return errorMessage.data.path.creationFailed({
+        type: 'file',
+        path: this.path,
+      });
+    }
   }
 
   writeJson = exclusive(this._writeJson);
@@ -305,9 +319,20 @@ export class Path {
     }
   }
 
-  read = exclusive(this._read);
-  private async _read(): Promise<Failable<BytesData>> {
-    return (await loadBytesData()).fromPath(this);
+  /**
+   * ファイルの内容をバイト列として読み込む
+   *
+   * BytesData を経由せずに読み込む（Path が BytesData に依存すると，BytesData → ロガー → Path と循環するため）。
+   * BytesData として読み込む場合は BytesData.fromPath を使う
+   *
+   * @returns ファイルの内容（存在しない・読み込めない場合はエラー）
+   */
+  readBuffer = exclusive(this._readBuffer);
+  private async _readBuffer(): Promise<Failable<Buffer>> {
+    // ファイルが存在しない場合はエラー
+    if (!(await this.exists()))
+      return errorMessage.data.path.notFound({ type: 'file', path: this.path });
+    return safeExecAsync(async () => fs.readFile(this._path));
   }
 
   readJson = exclusive(this._readJson);
@@ -315,18 +340,18 @@ export class Path {
     validator: z.ZodType<T>,
     encoding?: BufferEncoding
   ): Promise<Failable<T>> {
-    const data = await this._read();
+    const data = await this._readBuffer();
     if (isError(data)) return data;
-    return data.json(validator, encoding);
+    return decodeJson(data, validator, encoding);
   }
 
   readText = exclusive(this._readText);
   private async _readText(
     encoding?: BufferEncoding
   ): Promise<Failable<string>> {
-    const data = await this._read();
+    const data = await this._readBuffer();
     if (isError(data)) return data;
-    return data.text(encoding);
+    return decodeText(data, encoding);
   }
 
   async iter(): Promise<Failable<Path[]>> {
@@ -739,6 +764,41 @@ if (import.meta.vitest) {
       await jsonFile.writeJson(sampleObj);
       const readObj = await jsonFile.readJson(ObjType);
       expect(readObj).toEqual(sampleObj);
+    });
+
+    test('存在しないファイルを読むとエラーになる', async () => {
+      const missing = workPath.child('missing', 'not-exists.txt');
+      expect(isError(await missing.readBuffer())).toBe(true);
+      expect(isError(await missing.readText())).toBe(true);
+    });
+
+    test('テキストの書き込みでは，保存先のフォルダも作られる', async () => {
+      const testdir = workPath.child('writeText');
+      await testdir.emptyDir();
+      const file = testdir.child('nested', 'deep', 'file.txt');
+      expect(isError(await file.writeText('content'))).toBe(false);
+      await expect(file.readText()).resolves.toBe('content');
+    });
+
+    test('保存先のフォルダを作れない場合はエラーになる', async () => {
+      const testdir = workPath.child('writeTextBlocked');
+      await testdir.emptyDir();
+      // 保存先のフォルダの位置にファイルがあるため，フォルダを作れない
+      const blocker = testdir.child('blocker');
+      assertOk(await blocker.writeText('file'));
+      expect(isError(await blocker.child('file.txt').writeText('x'))).toBe(
+        true
+      );
+    });
+
+    test('スキーマに合わない JSON を読むとエラーになる', async () => {
+      const testdir = workPath.child('jsonInvalid');
+      await testdir.emptyDir();
+      const file = testdir.child('target.json');
+      assertOk(await file.writeJson({ a: 'not a number' }));
+      expect(isError(await file.readJson(z.object({ a: z.number() })))).toBe(
+        true
+      );
     });
 
     test('iterDir', async () => {
