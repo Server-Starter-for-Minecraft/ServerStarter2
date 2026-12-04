@@ -160,7 +160,11 @@ async function downloadBuildTools(
     p?.delete();
     return removeRes;
   }
-  await buildPath.mkdir();
+  const made = await buildPath.mkdir();
+  if (isError(made)) {
+    p?.delete();
+    return made;
+  }
 
   // BuildTools.jarをダウンロード
   const downloadJar = await BytesData.fromURL(downloadURL);

@@ -1,9 +1,13 @@
 // @ts-check
 import { AST_NODE_TYPES, ESLintUtils } from '@typescript-eslint/utils';
 import ts from 'typescript';
+import {
+  createConverterMatcher,
+  referencedSymbol as referencedSymbolOf,
+} from '../utils/converters.js';
 import { createRule } from '../utils/createRule.js';
 import { reportOutsideInSourceTest } from '../utils/scope.js';
-import { resolveSymbol, returnsThenable } from '../utils/types.js';
+import { returnsThenable } from '../utils/types.js';
 
 /**
  * 例外を投げる API の呼び出しを，Failable へ変換する関数（`safeExec` など）の外で行うことを禁止する
@@ -29,12 +33,7 @@ import { resolveSymbol, returnsThenable } from '../utils/types.js';
  * @property {string} alternative 代わりに使う方法（メッセージに表示する）
  */
 
-/**
- * @typedef {object} ExceptionConverter
- * @property {string} name 関数の名前
- * @property {RegExp} declarationFile 宣言元のファイルのパスに一致する正規表現
- * @property {boolean} async 非同期の関数（Promise の reject）を Failable に変換できるか
- */
+/** @typedef {import('../utils/converters.js').ExceptionConverter} ExceptionConverter */
 
 /** @typedef {import('@typescript-eslint/utils').TSESTree.Node} Node */
 
@@ -100,21 +99,12 @@ export default createRule({
       });
     }
 
-    /**
-     * 式が指す値（関数）のシンボルを返す（`a.b` は `b`，`a['b']` は `'b'` のシンボル）
-     *
-     * @param {Node} node 式
-     * @returns {ts.Symbol | undefined} シンボル
-     */
-    function referencedSymbol(node) {
-      const tsNode = services.esTreeNodeToTSNodeMap.get(node);
-      const target = ts.isPropertyAccessExpression(tsNode)
-        ? tsNode.name
-        : ts.isElementAccessExpression(tsNode)
-          ? tsNode.argumentExpression
-          : tsNode;
-      return resolveSymbol(checker, target);
-    }
+    /** @param {Node} node 式 */
+    const referencedSymbol = (node) => referencedSymbolOf(services, node);
+    const { findConverter, isInsideConverter } = createConverterMatcher(
+      services,
+      converters
+    );
 
     /**
      * 呼び出し先が対象の API であれば，その設定を返す
@@ -154,53 +144,6 @@ export default createRule({
         checker.getSymbolAtLocation(declaration.name),
         kind
       );
-    }
-
-    /**
-     * 呼び出し先が変換用の関数（safeExec など）であれば，その設定を返す（宣言元で判定する）
-     *
-     * @param {Node} callee 呼び出し先の式
-     * @returns {ExceptionConverter | undefined} 一致した変換用の関数の設定
-     */
-    function findConverter(callee) {
-      const symbol = referencedSymbol(callee);
-      if (symbol === undefined) return undefined;
-      return converters.find(
-        (converter) =>
-          converter.name === symbol.getName() &&
-          (symbol.declarations ?? []).some((decl) =>
-            converter.declarationFile.test(decl.getSourceFile().fileName)
-          )
-      );
-    }
-
-    /**
-     * 変換用の関数（safeExec など）に直接渡した関数の中にあるか
-     *
-     * 最も内側の関数だけを判定する（その関数の中で作った関数は，try の外で後から呼ばれうるため対象外）
-     *
-     * @param {Node} node 判定するノード
-     */
-    function isInsideConverter(node) {
-      for (
-        let current = node.parent;
-        current != null;
-        current = current.parent
-      ) {
-        if (
-          current.type === AST_NODE_TYPES.ArrowFunctionExpression ||
-          current.type === AST_NODE_TYPES.FunctionExpression ||
-          current.type === AST_NODE_TYPES.FunctionDeclaration
-        ) {
-          const parent = current.parent;
-          return (
-            parent?.type === AST_NODE_TYPES.CallExpression &&
-            parent.arguments.includes(current) &&
-            findConverter(parent.callee) !== undefined
-          );
-        }
-      }
-      return false;
     }
 
     /**

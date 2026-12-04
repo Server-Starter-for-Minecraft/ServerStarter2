@@ -49,7 +49,8 @@ async function setupGit(local: Path, remote: Remote) {
 
   const url = getRemoteUrl(remote);
   // ディレクトリがなければ作成
-  await local.mkdir(true);
+  const made = await local.mkdir(true);
+  if (isError(made)) return [made, set] as const;
 
   // SimpleGitインスタンスを作成
   const git = simpleGit(local.str(), {
@@ -201,7 +202,8 @@ export async function deleteWorld(
   remote: Remote
 ): Promise<Failable<undefined>> {
   // 一時フォルダ内で実行
-  await gitTempPath.mkdir(true);
+  const made = await gitTempPath.mkdir(true);
+  if (isError(made)) return made;
 
   const pat = await getGitPat(remote.folder.owner, remote.folder.repo);
 

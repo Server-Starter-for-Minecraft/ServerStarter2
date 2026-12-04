@@ -1,3 +1,5 @@
+import { isError } from '../util/error/error';
+import { ignoreError } from '../util/error/ignore';
 import { shutdown } from '../util/shutdown';
 import { onQuit } from './lifecycle';
 
@@ -7,7 +9,10 @@ import { onQuit } from './lifecycle';
 export async function closeServerStarterAndShutDown() {
   await onQuit.invoke();
   _app.exit();
-  await shutdown();
+  const result = await shutdown();
+  if (isError(result)) {
+    ignoreError(result, 'アプリの終了後のため通知先がない');
+  }
 }
 
 let _app: Electron.App;

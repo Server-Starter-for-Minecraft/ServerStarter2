@@ -2,7 +2,7 @@ import { Writable } from 'stream';
 import { c, x } from 'tar';
 import { Failable } from '../../../schema/error';
 import { fromRuntimeError, isError } from '../../error/error';
-import { safeExecAsync } from '../../error/failable';
+import { safeExec, safeExecAsync } from '../../error/failable';
 import { BytesData } from '../bytesData';
 import { Path } from '../path';
 
@@ -22,7 +22,8 @@ export async function createTar(
   const inner = await directoryPath.iter();
   if (isError(inner)) return inner;
 
-  const result = await new Promise<Failable<undefined>>((resolve) => {
+  // tar の c は，対象のパスが空の場合（空のフォルダ）や不正なオプションで同期的に例外を投げるため，Failable に変換する
+  const tarStream = safeExec(() =>
     c(
       {
         gzip,
@@ -32,14 +33,23 @@ export async function createTar(
       },
       inner.map((x) => x.basename())
     )
+  );
+  if (isError(tarStream)) return tarStream;
+  // 読み込み中の失敗（途中で消えた・ロックされたファイルなど）は tar のストリームの error イベントで，
+  // 書き込み先の失敗は書き込み先のストリームの error イベントで通知される（pipe はエラーを伝えないため両方で受け取る）
+  const result = await new Promise<Failable<undefined>>((resolve) => {
+    tarStream.on('error', (e) => resolve(fromRuntimeError(e)));
+    tarStream
       .pipe(bufferStream)
       .on('finish', () => resolve(undefined))
       .on('error', (e) => resolve(fromRuntimeError(e)));
   });
   if (isError(result)) return result;
-  return BytesData.fromBuffer(
+  const concatenated = safeExec(() =>
     Buffer.concat(buffers.map((buff) => Uint8Array.from(buff)))
   );
+  if (isError(concatenated)) return concatenated;
+  return BytesData.fromBuffer(concatenated);
 }
 
 export async function decompressTar(
@@ -94,6 +104,12 @@ if (import.meta.vitest) {
 
       // 元ファイルと「圧縮->解凍」したファイルが一致するか確認
       expect(await txtFile.text()).toBe(await decompressedFile.text());
+    });
+
+    test('空のフォルダは，例外ではなくエラーを返す', async () => {
+      const emptyDir = new Path(__dirname).child('work', 'tar-empty');
+      assertOk(await emptyDir.emptyDir());
+      expect(isError(await createTar(emptyDir))).toBe(true);
     });
   });
 }

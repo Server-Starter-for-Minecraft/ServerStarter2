@@ -49,6 +49,7 @@ export async function searchPlayerFromUUID(
         width: 8,
         height: 8,
       });
+      if (isError(crop)) return crop;
       const data = await crop.toBeyesData();
       if (isError(data)) return data;
       return data.encodeURI('image/png');

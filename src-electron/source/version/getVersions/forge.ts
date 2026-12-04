@@ -21,7 +21,9 @@ export class ForgeVersionLoader extends VersionListLoader<'forge'> {
     const indexPage = await BytesData.fromURL(ForgeURL);
     if (isError(indexPage)) return indexPage;
 
-    const $ = load(await indexPage.text());
+    const indexHtml = await indexPage.text();
+    if (isError(indexHtml)) return indexHtml;
+    const $ = load(indexHtml);
 
     const ids: VersionId[] = [];
 
@@ -73,7 +75,9 @@ export async function scrapeForgeVersions(
 
   const forge_versions: { version: string; url: string }[] = [];
 
-  const $ = load(await page.text());
+  const html = await page.text();
+  if (isError(html)) return html;
+  const $ = load(html);
   $('.download-list > tbody > tr').each((_, elem) => {
     const downloadVersion = $('.download-version', elem);
 

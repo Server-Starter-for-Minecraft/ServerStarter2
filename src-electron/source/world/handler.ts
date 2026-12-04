@@ -798,7 +798,8 @@ export class WorldHandler {
     }
 
     // 保存先ディレクトリを作成
-    await savePath.mkdir(true);
+    const made = await savePath.mkdir(true);
+    if (isError(made)) return withError(made, errors);
 
     // ワールド設定Jsonをローカルに保存(これがないとエラーが出るため)
     const worldSettings = constructWorldSettings(world);
@@ -989,6 +990,7 @@ export class WorldHandler {
 
     // 展開先の一時フォルダ
     const tempDir = await allocateTempDir();
+    if (isError(tempDir)) return withError(tempDir);
 
     // tarファイルを展開
     const decompressResult = await decompressTar(tarPath, tempDir);
@@ -1082,7 +1084,9 @@ export class WorldHandler {
   private async getFreePort(): Promise<Failable<number>> {
     let port = 1024;
     for (let i = 0; i < 100; i++) {
-      port = randomInt(1024, 49152);
+      const candidate = randomInt(1024, 49152);
+      if (isError(candidate)) return candidate;
+      port = candidate;
       if (await this.checkPortAvailability(port)) return port;
     }
     return errorMessage.core.world.serverPortIsUsed({

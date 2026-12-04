@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { MinecraftColors } from 'app/src-electron/schema/static';
+import { isError } from 'app/src-electron/util/error/error';
 import { SCHEMA_VERSION_KEY } from 'app/src-electron/util/versioning/versionedSchema';
 import { systemSettingsSchema } from './systemSchema';
 
@@ -55,14 +56,14 @@ describe('システム設定ファイルの変換', () => {
     );
   });
 
-  test('想定外の形式のグループ設定があっても、変換処理で例外が発生しない（形式の検証はスキーマで行う）', () => {
+  test('想定外の形式のグループ設定があっても、変換に失敗しない（形式の検証はスキーマで行う）', () => {
     const malformed = [
       { [SCHEMA_VERSION_KEY]: 1 },
       { player: 'invalid', [SCHEMA_VERSION_KEY]: 1 },
       { player: { groups: ['invalid'] }, [SCHEMA_VERSION_KEY]: 1 },
     ];
     for (const raw of malformed) {
-      expect(() => systemSettingsSchema.migrate(raw)).not.toThrow();
+      expect(isError(systemSettingsSchema.migrate(raw))).toBe(false);
     }
   });
 

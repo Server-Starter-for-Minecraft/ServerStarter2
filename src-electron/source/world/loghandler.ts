@@ -6,7 +6,7 @@ import { AwaitOnce } from 'app/src-electron/util/awaitOnce';
 import { gzip } from 'app/src-electron/util/binary/archive/gz';
 import { Path } from 'app/src-electron/util/binary/path';
 import { isError } from 'app/src-electron/util/error/error';
-import { safeExec, safeExecAsync } from 'app/src-electron/util/error/failable';
+import { safeExec } from 'app/src-electron/util/error/failable';
 import { ignoreError } from 'app/src-electron/util/error/ignore';
 import { genUUID } from 'app/src-electron/util/random/uuid';
 import { allocateTempDir } from 'app/src-electron/util/tempPath';
@@ -37,7 +37,7 @@ export class WorldLogHandler {
   /** ワールドのlogsフォルダ */
   logsPath: Path;
   /** 起動中に記録するログの一時ファイル（初回の書き込み時に確保する） */
-  tempPaths: AwaitOnce<TempLogPaths>;
+  tempPaths: AwaitOnce<Failable<TempLogPaths>>;
   /** 一時記録用のログファイルへの書き込み中の処理 */
   private writing: Promise<void> = Promise.resolve();
 
@@ -45,6 +45,7 @@ export class WorldLogHandler {
     this.logsPath = worldPath.child('logs');
     this.tempPaths = new AwaitOnce(async () => {
       const dir = await dirGetter.get();
+      if (isError(dir)) return dir;
       const id = genUUID();
       return {
         text: dir.child(`${id}.log`),
@@ -76,6 +77,7 @@ export class WorldLogHandler {
     if (isError(gz)) return gz;
 
     const date = await latestPath.lastUpdateTime();
+    if (isError(date)) return date;
     const written = await (await this.getArchivePath(date)).write(gz);
     if (isError(written)) return written;
     return latestPath.remove();
@@ -109,14 +111,15 @@ export class WorldLogHandler {
     // 出力された順に書き込み、flash時に書き込みの完了を待てるよう保持する
     // （一時フォルダの確保などに失敗しても以降の出力は記録できるよう，失敗しても待機列は止めない）
     this.writing = this.writing.then(async () => {
-      const written = await safeExecAsync(async () => {
-        const tmp = await this.tempPaths.get();
-        const results = await Promise.all([
-          tmp.text.appendText(trimAnsi(output.text)),
-          tmp.outputs.appendText(`${JSON.stringify(output)}\n`),
-        ]);
-        return results.find(isError);
-      });
+      const tmp = await this.tempPaths.get();
+      const written = isError(tmp)
+        ? tmp
+        : (
+            await Promise.all([
+              tmp.text.appendText(trimAnsi(output.text)),
+              tmp.outputs.appendText(`${JSON.stringify(output)}\n`),
+            ])
+          ).find(isError);
       if (isError(written)) {
         // 出力のたびにログを残すとログが増えすぎるため，記録の失敗は詳細のログ（debug）に留める
         ignoreError(
@@ -135,6 +138,10 @@ export class WorldLogHandler {
     // 終了直前の出力も含めるため、書き込み中の出力を待つ
     await this.writing;
     const tmp = await this.tempPaths.get();
+    if (isError(tmp)) {
+      loggers().flash().warn(tmp);
+      return;
+    }
     if (!(await tmp.text.exists())) return;
 
     // 移動先（latest.log）に既存のファイルがある場合は，moveTo が置き換える

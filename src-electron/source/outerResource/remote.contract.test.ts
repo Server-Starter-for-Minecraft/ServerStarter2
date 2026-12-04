@@ -19,7 +19,9 @@ describe('外部リソースの配布元', { tags: ['network'] }, () => {
   async function fetchJson(path: string): Promise<unknown> {
     const data = await BytesData.fromURL(`${OUTER_RESOURCE_BASE_URL}/${path}`);
     if (isError(data)) throw new Error(`failed to fetch ${path}`);
-    return JSON.parse(await data.text());
+    const text = await data.text();
+    if (isError(text)) throw new Error(`failed to decode ${path}`);
+    return JSON.parse(text);
   }
 
   test.each(Object.values(outerResourceDefinitions))(

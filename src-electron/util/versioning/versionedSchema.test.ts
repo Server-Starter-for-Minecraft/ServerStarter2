@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { z } from 'zod';
+import { isError } from '../error/error';
 import { SCHEMA_VERSION_KEY, VersionedSchema } from './versionedSchema';
 
 /**
@@ -113,5 +114,32 @@ describe('VersionedSchema', () => {
     const result = nested.safeParse({ inner: null });
 
     expect(result.success).toBe(false);
+  });
+
+  test('文字列の項目 `type` の値が "error" でも、変換の失敗とは扱わない', () => {
+    const typed = new VersionedSchema(
+      z.object({ displayName: z.string(), type: z.string() }),
+      [({ name, ...rest }) => ({ ...rest, displayName: name })]
+    );
+
+    const result = typed.safeParse({ name: 'world', type: 'error' });
+
+    expect(result.success && result.data).toEqual({
+      displayName: 'world',
+      type: 'error',
+    });
+  });
+
+  test('複製できない値（関数など）を含む内容は、例外ではなく検証の失敗として返す', () => {
+    const raw = { name: 'world', callback: () => 1 };
+
+    expect(isError(settingsSchema.migrate(raw))).toBe(true);
+    const result = settingsSchema.safeParse(raw);
+    expect(result.success).toBe(false);
+    expect(result.error?.message).toContain('Failed to migrate settings');
+    // 失敗時に例外を投げる版は、同じ基準で失敗を判定する
+    expect(() => settingsSchema.parse(raw)).toThrow(
+      'Failed to migrate settings'
+    );
   });
 });
