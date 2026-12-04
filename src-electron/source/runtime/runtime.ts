@@ -9,6 +9,8 @@ import {
 } from 'app/src-electron/schema/runtime';
 import { errorMessage } from 'app/src-electron/util/error/construct';
 import { ignoreError } from 'app/src-electron/util/error/ignore';
+import { InfinitMap } from 'app/src-electron/util/helper/infinitMap';
+import { PromiseSpooler } from 'app/src-electron/util/promise/spool';
 import { BytesData } from '../../util/binary/bytesData';
 import { Path } from '../../util/binary/path';
 import { isError, isValid } from '../../util/error/error';
@@ -20,7 +22,17 @@ import {
   minecraftRuntimeManifestUrl,
 } from './minecraft';
 
-let metaJson: RuntimeMeta;
+/**
+ * ランタイムごと（メタファイルの絶対パスごと）の導入・削除を直列に実行するための待機列
+ *
+ * 複数のワールドを同時に起動すると，同じランタイムの導入が並行して要求される。
+ * 導入処理は導入先のフォルダを空にしてからファイルを展開するため，並行すると互いのファイルを消し合って失敗する。
+ * 後から要求された処理は先の処理の完了を待ち，導入済みであればそれを使う。
+ * `Path`クラス内部のプールとは別に管理し，導入中のファイル操作と待ち合わせて停止しないようにする
+ */
+const runtimeSpoolers = InfinitMap.primitiveKeyWeakValue(
+  (_key: string) => new PromiseSpooler()
+);
 
 export class RuntimeContainer {
   private metaDirPath: Path;
@@ -78,6 +90,11 @@ export class RuntimeContainer {
     return this._ready(runtime, osPlatform, useJavaw, progress);
   }
 
+  /**
+   * 指定されたランタイムを導入して実行パスを返す（`ready()`の本体）
+   *
+   * 同じランタイムに対する導入・削除とは直列に実行する
+   */
   private async _ready(
     runtime: Runtime,
     osPlatform: OsPlatform,
@@ -85,7 +102,27 @@ export class RuntimeContainer {
     progress?: GroupProgressor
   ): Promise<Failable<Path>> {
     const metaPath = this.metaPath(runtime, osPlatform);
+    return runtimeSpoolers
+      .get(metaPath.absolute().path)
+      .spool(async () =>
+        this.readyExclusively(metaPath, runtime, osPlatform, useJavaw, progress)
+      );
+  }
 
+  /**
+   * 導入済みならその実行パスを，未導入なら導入して実行パスを返す
+   *
+   * 同じランタイム（`metaPath`）に対して並列に実行されないことを前提とする
+   *
+   * @param metaPath 導入したランタイムの情報を記録するメタファイルのパス
+   */
+  private async readyExclusively(
+    metaPath: Path,
+    runtime: Runtime,
+    osPlatform: OsPlatform,
+    useJavaw: boolean,
+    progress?: GroupProgressor
+  ): Promise<Failable<Path>> {
     // すでにインストール済み
     const current = await this.checkExists(metaPath, useJavaw);
     if (isValid(current)) return current;
@@ -120,7 +157,13 @@ export class RuntimeContainer {
     return new Path(meta[useJavaw ? 'javaw' : 'java']['path']);
   }
 
-  /** universalだけ特殊 */
+  /**
+   * universalだけ特殊
+   *
+   * universal の待機列の中で，対応する実体のランタイムの待機列に入る（入れ子になる）。
+   * 待機列に入る向きを universal → 実体の一方向に限ることで，互いに待ち合うことを防ぐ
+   * （実体のランタイムの処理から universal の待機列に入らないこと）
+   */
   private async readyUniversal(
     mcRuntimeManifest: McRuntimeManifest,
     runtime: UniversalRuntime,
@@ -159,11 +202,22 @@ export class RuntimeContainer {
     osPlatform: OsPlatform
   ): Promise<Failable<void>> {
     const metapath = this.metaPath(runtime, osPlatform);
+    // 導入中のランタイムを消さないよう，同じランタイムに対する導入とは直列に実行する
+    return runtimeSpoolers
+      .get(metapath.absolute().path)
+      .spool(async () => this.removeExclusively(metapath));
+  }
+
+  /**
+   * 指定されたメタファイルが指すランタイムを削除する（`remove()`の本体）
+   *
+   * 同じランタイム（`metapath`）に対して並列に実行されないことを前提とする
+   */
+  private async removeExclusively(metapath: Path): Promise<Failable<void>> {
     if (!(await metapath.exists())) return;
 
-    const _metaJson = await metapath.readJson(RuntimeMeta);
-    if (isError(_metaJson)) return _metaJson;
-    else metaJson = _metaJson;
+    const metaJson = await metapath.readJson(RuntimeMeta);
+    if (isError(metaJson)) return metaJson;
 
     const removed = await new Path(metaJson.base.path).remove();
     if (isError(removed)) return removed;
@@ -181,9 +235,8 @@ export class RuntimeContainer {
       });
     }
 
-    const _metaJson = await metapath.readJson(RuntimeMeta);
-    if (isError(_metaJson)) return _metaJson;
-    else metaJson = _metaJson;
+    const metaJson = await metapath.readJson(RuntimeMeta);
+    if (isError(metaJson)) return metaJson;
 
     const info = metaJson[useJavaw ? 'javaw' : 'java'];
     const { path, sha1 } = info;
