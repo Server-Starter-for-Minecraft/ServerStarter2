@@ -1,0 +1,126 @@
+# ビルドしたアプリを Playwright で操作する E2E テスト（e2e/README.md を参照）
+#
+# - smoke（PR ごと・マージキュー・main への push）: サーバーを起動しない代表経路。数分で終わる
+# - full（マージキュー）: 実際にサーバーを起動する。時間がかかるため，PR のマージ前に 1 回だけ実行する
+#   - PR のイベントでは何もせずに成功する（必須チェックの e2e-full を満たし，push ごとのチェックを速く保つ）
+#   - main への push でも実行し，サーバーの jar・Java ランタイムのキャッシュを既定のブランチに保存する
+#     （マージキューの一時的なブランチで作ったキャッシュは，次のマージキューから使えないため）
+name: E2E
+
+on:
+  pull_request:
+  merge_group:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      suite:
+        description: 実行するテスト
+        type: choice
+        options: [smoke, full]
+        default: smoke
+
+permissions:
+  contents: read
+
+concurrency:
+  group: e2e-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  # 失敗時の再試行・GitHub 向けの出力を有効にする（e2e/playwright.config.ts）
+  CI: 'true'
+
+jobs:
+  e2e-smoke:
+    if: >-
+      github.event_name == 'pull_request' ||
+      github.event_name == 'push' ||
+      github.event_name == 'merge_group' ||
+      (github.event_name == 'workflow_dispatch' && inputs.suite == 'smoke')
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: package.json
+      - name: Install Deps
+        run: bun install
+      - name: Build
+        run: bun run build:e2e
+      - name: E2E (smoke)
+        run: bun run e2e:smoke
+      - name: Upload report
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: e2e-smoke-report
+          path: e2e/work/
+          retention-days: 7
+
+  # 実際にサーバーを起動するテスト。テストをいくつかのジョブに分けて並列に実行する
+  e2e-full-shard:
+    if: >-
+      github.event_name == 'merge_group' ||
+      github.event_name == 'push' ||
+      (github.event_name == 'workflow_dispatch' && inputs.suite == 'full')
+    runs-on: windows-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: package.json
+      - name: Install Deps
+        run: bun install
+      # 最新版（serverMatrix.ts の latest）が変わっても追従できるよう，キャッシュのキーに週を含める
+      - name: Cache key
+        id: week
+        shell: bash
+        run: echo "week=$(date -u +%G-%V)" >> "$GITHUB_OUTPUT"
+      # サーバーの jar・Java ランタイムを再ダウンロード・再ビルドしないよう保持する
+      # （main への push で保存したキャッシュを，マージキューで復元する）
+      - name: Cache servers
+        uses: actions/cache@v4
+        with:
+          path: e2e/.cache
+          key: e2e-servers-${{ runner.os }}-${{ matrix.shard }}-${{ hashFiles('e2e/serverMatrix.ts') }}-${{ steps.week.outputs.week }}
+          restore-keys: |
+            e2e-servers-${{ runner.os }}-${{ matrix.shard }}-${{ hashFiles('e2e/serverMatrix.ts') }}-
+            e2e-servers-${{ runner.os }}-${{ matrix.shard }}-
+      - name: Build
+        run: bun run build:e2e
+      - name: E2E (full)
+        run: bun run e2e:full --shard=${{ matrix.shard }}/6
+      - name: Upload report
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: e2e-full-report-${{ matrix.shard }}
+          path: e2e/work/
+          retention-days: 7
+
+  # マージキューの必須チェック（分割したジョブの結果をまとめる）
+  # PR のイベントでは分割したジョブが実行されない（skipped）ため，そのまま成功する
+  e2e-full:
+    needs: e2e-full-shard
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check results
+        env:
+          RESULT: ${{ needs.e2e-full-shard.result }}
+        run: |
+          if [ "$RESULT" != "success" ] && [ "$RESULT" != "skipped" ]; then
+            echo "full の E2E テストが失敗しました（$RESULT）"
+            exit 1
+          fi

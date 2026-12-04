@@ -59,6 +59,8 @@ function getCardSytleClass(active?: boolean, disable?: boolean) {
   <q-card
     flat
     bordered
+    role="group"
+    :aria-label="title"
     class="card fit row no-wrap items-center"
     :style="{ 'border-color': active ? getCssVar('primary') : 'transparent' }"
   >
@@ -89,6 +91,7 @@ function getCardSytleClass(active?: boolean, disable?: boolean) {
         free-width
         icon="folder_open"
         :disable="disableOpen"
+        :aria-label="$t('others.worldFolder.openFolder')"
         @click="openFolder(path)"
       >
         <SsTooltip
@@ -103,6 +106,7 @@ function getCardSytleClass(active?: boolean, disable?: boolean) {
         free-width
         :icon="visible ? 'visibility' : 'visibility_off'"
         :disable="disableVisible"
+        :aria-label="visible ? tooltipVisible : tooltipInvisible"
         @click="visible = !visible"
       >
         <SsTooltip

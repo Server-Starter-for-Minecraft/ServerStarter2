@@ -34,7 +34,7 @@ function copyIP() {
 <template>
   <div class="flex items-center full-width q-py-sm q-px-md">
     <template v-if="$router.currentRoute.value.path.slice(0, 7) !== '/system'">
-      <div class="title text-omit q-pr-md">
+      <div class="title text-omit q-pr-md" role="heading" aria-level="1">
         {{
           mainStore.allWorlds.readonlyWorlds[mainStore.selectedWorldID]?.world
             .name

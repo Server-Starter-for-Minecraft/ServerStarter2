@@ -4,6 +4,7 @@ import { useQuasar } from 'quasar';
 import { afterWindow, initWindow } from 'app/src/init';
 import { showUnexpectedError } from 'src/error/error';
 import { runDetached } from 'app/src-public/scripts/promise/runDetached';
+import { useMainStore } from 'src/stores/MainStore';
 import { useSystemStore } from 'src/stores/SystemStore';
 import { runFirstLaunch } from 'src/components/App/firstLaunch';
 import {
@@ -17,6 +18,7 @@ import OwnerDialog from 'src/components/SystemSettings/General/OwnerSetter/Owner
 const $q = useQuasar();
 const router = useRouter();
 const sysStore = useSystemStore();
+const mainStore = useMainStore();
 
 if (!sysStore.systemSettings.user.eula) {
   // 利用規約への同意とオーナープレイヤーの登録催促（スキップされても起動処理は続行する）
@@ -51,6 +53,7 @@ async function asyncProcess() {
   await initWindow();
   runDetached(afterWindow(), showUnexpectedError);
 
+  mainStore.initialized = true;
   await router.replace('/');
 }
 </script>

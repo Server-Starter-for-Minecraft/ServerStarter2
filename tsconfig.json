@@ -12,7 +12,8 @@
     "./src-electron/**/*",
     "./src-public/**/*",
     "./test/**/*",
-    "./scripts/**/*"
+    "./scripts/**/*",
+    "./e2e/**/*"
   ],
   "exclude": [
     "./dist",

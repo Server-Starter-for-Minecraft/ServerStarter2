@@ -80,6 +80,9 @@ export class MinecraftRuntimeInstaller extends JavaRuntimeInstaller<
 if (import.meta.vitest) {
   describe('minecraft runtime', async () => {
     const { Path } = await import('src-electron/util/binary/path');
+    const assertions = await import('app/test/util/assert');
+    // アサーション関数は，型注釈のある名前で呼ぶ必要がある
+    const assertOk: typeof assertions.assertOk = assertions.assertOk;
 
     // 一時使用フォルダを初期化
     const workPath = new Path(__dirname).child(
@@ -106,7 +109,8 @@ if (import.meta.vitest) {
           },
           'windows-x64'
         );
-        expect(isError(installResult)).toBe(false);
+        // 失敗した場合は，原因が分かるようエラーの内容を表示する
+        assertOk(installResult);
       }
     );
   });

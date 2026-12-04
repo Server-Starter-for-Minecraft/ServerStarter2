@@ -80,7 +80,8 @@ const drawer = ref(true);
     />
 
     <q-scroll-area class="fit col">
-      <q-list>
+      <!-- 起動時の読み込みが終わるまでは，一覧が揃っていないことを支援技術に伝える -->
+      <q-list :aria-busy="!mainStore.initialized">
         <template
           v-for="(world, idx) in mainStore.allWorlds.filteredWorlds()"
           :key="world.world.id"

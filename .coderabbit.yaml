@@ -1,13 +1,22 @@
-language: "ja-JP"
+language: 'ja-JP'
 reviews:
   path_instructions:
-    - path: "{eslint.config.js,eslint-rules/config.js}"
+    - path: '{eslint.config.js,eslint-rules/config.js}'
       instructions: |
         lint の例外（対象からの除外・範囲を絞った例外）を追加・変更する差分です。次を必ず確認し，疑問があれば指摘してください。
         - その例外は本当に必要か。util の利用・Failable による戻り値・層構造に沿った配置など，正規の書き方で解決できないか
         - 例外の範囲が必要最小限か（ルールを絞り，ファイル全体ではなく関数・モジュールの読み込み時（topLevel）・import するモジュールの単位で指定しているか）
         - 例外の理由がコメントや PR の説明に書かれているか
-    - path: "eslint-rules/**"
+    - path: 'eslint-rules/**'
       instructions: |
         独自 ESLint ルールの差分です。判定が関数名などの文字列ではなく型情報や宣言元で行われているか，
         回避の手口（void・型アサーション・未使用の変数など）を invalid のテストケースで確認しているかを確認してください。
+    - path: 'e2e/**'
+      instructions: |
+        E2E テスト（ビルドしたアプリを Playwright で操作する）の差分です。e2e/README.md の「テストの所掌」「テストの書き方」に沿っているかを確認してください。
+        - バックエンドやフロントの単体テスト（Vitest）で確認できる振る舞い（分岐・境界値・異常系・サーバーの種類ごとの差分など）を E2E で確認していないか。同じ振る舞いを複数の層で重複して検証していないか
+        - 利用者に見える操作と表示（ロール・表示される文言）で検証しているか。window.API や pinia を使うのは前提の準備だけか
+        - 画面の要素の探し方を e2e/pages/ の Page Object に集約しているか。CSS のクラスなど実装に依存する探し方に理由のコメントがあるか
+        - 固定時間の待機ではなく，表示や状態を待っているか。テスト同士が実行順に依存していないか
+        - Minecraft サーバーを起動するテストと，外部のサービスの応答を検証の対象とするテスト（Mojang の API でのプレイヤー検索など）は specs/full/，それ以外は specs/smoke/ に置いているか（smoke は PR ごとに実行するため，外部のサービスの不調で失敗させない）
+        - 機能の追加・変更に合わせて e2e/README.md の所掌表や e2e/serverMatrix.ts を更新しているか

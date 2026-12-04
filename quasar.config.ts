@@ -4,6 +4,11 @@ import { defineConfig } from '#q-app';
 import { copyFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 
+/**
+ * インストーラーを作らず，展開済みのアプリだけをビルドするか（E2E テスト用のビルド。`bun run build:e2e` で指定する）
+ */
+const buildOnlyDir = process.env.SS_BUILD_DIR_ONLY === '1';
+
 export default defineConfig((ctx) => {
   return {
     // app boot file (/src/boot)
@@ -131,6 +136,8 @@ export default defineConfig((ctx) => {
 
       builder: {
         // https://www.electron.build/configuration/configuration
+        // E2E テスト用のビルド（`bun run build:e2e`）では，インストーラーを作らずに展開済みのアプリだけを出力して時間を短縮する
+        // （起動するのは dist/electron/Packaged/<OS>-unpacked のアプリで，配布物と同じく asar に固めた状態で検証できる）
         appId: 'ServerStarter2',
         artifactName: 'ServerStarter.build.${ext}',
         // リリースへのアップロードはビルドスクリプト（.github/workflows/build.yml）で行うため、
@@ -143,16 +150,16 @@ export default defineConfig((ctx) => {
           'node_modules/@ngrok/**/*.dll',
         ],
         win: {
-          target: 'msi',
+          target: buildOnlyDir ? 'dir' : 'msi',
         },
         mac: {
-          target: 'pkg',
+          target: buildOnlyDir ? 'dir' : 'pkg',
           // 署名用の証明書がないため ad-hoc 署名する（Apple Silicon では署名のないアプリを起動できないため）
           // アーキテクチャはビルドするマシンに合わせる（CIではアーキテクチャごとのランナーでビルドする）
           identity: '-',
         },
         linux: {
-          target: ['deb', 'rpm'],
+          target: buildOnlyDir ? 'dir' : ['deb', 'rpm'],
           icon: ctx.appPaths.resolve.electron('electron-assets/icons'),
           category: 'Utility',
         },

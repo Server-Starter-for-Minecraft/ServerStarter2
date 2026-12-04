@@ -29,6 +29,8 @@ export const useMainStore = defineStore('mainStore', {
     errorWorlds: Set<WorldID>;
     selectedVersionType: Version['type'];
     worldIPs: Record<WorldID, string>;
+    /** 起動時の読み込み（ワールド・バージョンの一覧など）が完了したか */
+    initialized: boolean;
   } => {
     return {
       selectedWorldID: NO_WORLD_ID,
@@ -37,6 +39,7 @@ export const useMainStore = defineStore('mainStore', {
       errorWorlds: new Set<WorldID>(),
       selectedVersionType: 'vanilla',
       worldIPs: {},
+      initialized: false,
     };
   },
   getters: {
