@@ -1,13 +1,13 @@
 import { assertOk } from 'app/test/util/assert';
 import { describe, expect, test } from 'vitest';
 import { Failable } from 'app/src-electron/schema/error';
-import { VanillaVersion } from 'app/src-electron/schema/version';
+import { SpigotVersion, VanillaVersion } from 'app/src-electron/schema/version';
 import { Path } from 'app/src-electron/util/binary/path';
 import { isError } from 'app/src-electron/util/error/error';
 import { sleep } from 'app/src-electron/util/promise/sleep';
 import { JsonSourceHandler } from 'app/src-electron/util/wrapper/jsonFile';
 import { getJarPath, ReadyVersion } from './base';
-import { VersionJson } from './utils/versionJson';
+import { getVersionJsonObj, VersionJson } from './utils/versionJson';
 
 /** キャッシュ生成処理の実行状況の記録 */
 type GenerationRecord = {
@@ -172,5 +172,49 @@ describe('サーバーの起動に使うランタイム', async () => {
 
     assertOk(res);
     expect(res.runtime).toEqual(expected);
+  });
+});
+
+/**
+ * 起動の引数の組み立てを確かめるための，ダウンロードを行わない Spigot のテスト用の実装
+ *
+ * 引数は実際の Spigot と同じく，バニラ用の既定の引数（`--nogui` を含む）を使う
+ */
+class OfflineSpigotVersion extends ReadyVersion<SpigotVersion> {
+  get serverID() {
+    return this._version.id;
+  }
+
+  protected async generateVersionJson(): Promise<Failable<VersionJson>> {
+    return getVersionJsonObj('https://example.com/server.jar', true);
+  }
+
+  protected async generateCachedJar(): Promise<Failable<void>> {
+    return getJarPath(this.cachePath).writeText('jar');
+  }
+}
+
+describe('Bukkit 系のサーバーの起動の引数', async () => {
+  const workPath = new Path(__dirname).child('work', 'base-bukkit');
+  await workPath.emptyDir();
+
+  test('Spigot 1.12.2 は `--nogui` を付けず，log4j の設定ファイルを差し替えずに起動する', async () => {
+    const version = SpigotVersion.parse({ type: 'spigot', id: '1.12.2' });
+    const serverPath = workPath.child('server');
+    const res = await new OfflineSpigotVersion(
+      version,
+      workPath.child('cache')
+    ).completeReady4VersionFiles(serverPath, async () => {});
+    assertOk(res);
+
+    const command = res.getCommand({ jvmArgs: [] });
+    // 1.12.2 の CraftBukkit は `--nogui` を認識せず停止する（#347）
+    expect(command).not.toContain('--nogui');
+    // Mojang の log4j の設定ファイルを使うと，コンソールに出力されなくなる（#346）
+    expect(command).toContain('-Dlog4j2.formatMsgNoLookups=true');
+    expect(command.some((arg) => arg.includes('log4j.configurationFile'))).toBe(
+      false
+    );
+    expect(await serverPath.child('log4j2_112-116.xml').exists()).toBe(false);
   });
 });

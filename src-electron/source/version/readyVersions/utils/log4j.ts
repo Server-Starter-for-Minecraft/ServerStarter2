@@ -1,6 +1,11 @@
 import { GroupProgressor } from 'app/src-electron/common/progress';
 import { Failable } from 'app/src-electron/schema/error';
-import { VersionId } from 'app/src-electron/schema/version';
+import {
+  UnknownVersion,
+  Version,
+  VersionId,
+  VersionType,
+} from 'app/src-electron/schema/version';
 import { BytesData } from 'app/src-electron/util/binary/bytesData';
 import { Path } from 'app/src-electron/util/binary/path';
 import { isError } from 'app/src-electron/util/error/error';
@@ -576,13 +581,62 @@ function processSwitcher<T, U>(
 }
 
 /**
- * Log4J対応で必要なJarに渡す引数を取得する
+ * Log4Shell（log4j の脆弱性）の対策の方式
+ *
+ * - `configFile`: Mojang が配布する log4j の設定ファイルに差し替える（バニラのサーバー向けの対策）
+ * - `noLookups`: 設定ファイルは差し替えず，メッセージ中の変数を展開しない（lookup しない）よう指定する
+ *
+ * https://www.minecraft.net/ja-jp/article/important-message--security-vulnerability-java-edition-jp
  */
-export function getLog4jArg(versionID: VersionId): string | null {
+type Log4jMitigation = 'configFile' | 'noLookups';
+
+/**
+ * サーバーの種類ごとの，1.12〜1.16.5 での Log4Shell の対策の方式
+ *
+ * Bukkit 系（CraftBukkit を元にするサーバー）は起動の途中で `System.out` をロガーへ差し替えるため，
+ * コンソールへ `SYSTEM_OUT` で出力する Mojang の設定ファイルを使うと，出力がアプリへ届かなくなる（起動が止まるものもある）。
+ * そのため設定ファイルを差し替えずに `noLookups` で対処する（#346）。
+ * なお `noLookups` の指定は log4j 2.10 以降でしか効かないが，Bukkit 系の 1.12〜1.16.5 は各配布元が Jar で対策済みである
+ * （2026 年 12 月に確認: PaperMC 1.12.2・1.16.5 は log4j 2.17.0，MohistMC 1.12.2・1.16.5 は 2.17.1・2.17.2 を使い，
+ * Spigot 1.16.5 は同梱の設定ファイルで `%msg{nolookups}` を指定している。Spigot 1.12.2 は手元で作れず未確認）。
+ * 1.7〜1.11 は `noLookups` の指定が効かない（log4j 2.10 より前）ため，種類によらず設定ファイルで対処する。
+ * 1.17〜1.18.1 は，種類によらず `noLookups` で対処する
+ *
+ * サーバーの種類を追加すると，ここに追加するまで型チェックが失敗する
+ */
+const LOG4J_MITIGATIONS: Record<
+  Exclude<VersionType, 'unknown'>,
+  Log4jMitigation
+> = {
+  vanilla: 'configFile',
+  forge: 'configFile',
+  neoforge: 'configFile',
+  fabric: 'configFile',
+  spigot: 'noLookups',
+  papermc: 'noLookups',
+  mohistmc: 'noLookups',
+};
+
+/** メッセージ中の変数を展開しない（lookup しない）よう指定する引数 */
+const NO_LOOKUPS_ARG = '-Dlog4j2.formatMsgNoLookups=true';
+
+/** 対策が必要なバージョンかどうかを判定するために，サーバーの種類とバージョンを受け取る */
+type Log4jTarget = Pick<Exclude<Version, UnknownVersion>, 'type' | 'id'>;
+
+/**
+ * Log4J対応で必要なJarに渡す引数を取得する
+ *
+ * @param version 起動するサーバーの種類とバージョン
+ * @returns Jar に渡す引数（対策が不要なバージョンでは null）
+ */
+export function getLog4jArg(version: Log4jTarget): string | null {
+  const useConfigFile = LOG4J_MITIGATIONS[version.type] === 'configFile';
   return processSwitcher(
-    versionID,
-    '-Dlog4j2.formatMsgNoLookups=true',
-    '-Dlog4j.configurationFile=log4j2_112-116.xml',
+    version.id,
+    NO_LOOKUPS_ARG,
+    useConfigFile
+      ? '-Dlog4j.configurationFile=log4j2_112-116.xml'
+      : NO_LOOKUPS_ARG,
     '-Dlog4j.configurationFile=log4j2_17-111.xml',
     null
   );
@@ -592,19 +646,24 @@ type PatchReturnType = () => Promise<Failable<Path | null>>;
 /**
  * Log4J対応で必要なファイルを保存する
  *
+ * @param version 起動するサーバーの種類とバージョン
  * @param savePath ファイルを保存するフォルダパス（キャッシュフォルダを想定）
+ * @returns ファイルを保存する処理（設定ファイルを差し替えない場合は何もせず null を返す）
  */
 export function saveLog4JPatch(
-  versionID: VersionId,
+  version: Log4jTarget,
   savePath: Path,
   progress?: GroupProgressor
 ): PatchReturnType {
+  const useConfigFile = LOG4J_MITIGATIONS[version.type] === 'configFile';
+
   // log4jの脆弱性に対応
-  // https://www.minecraft.net/ja-jp/article/important-message--security-vulnerability-java-edition-jp
   return processSwitcher<PatchReturnType, PatchReturnType>(
-    versionID,
+    version.id,
     async () => null,
-    async () => download_xml_12_16(savePath, progress),
+    useConfigFile
+      ? async () => download_xml_12_16(savePath, progress)
+      : async () => null,
     async () => download_xml_7_11(savePath, progress),
     async () => null
   );
@@ -629,5 +688,52 @@ if (import.meta.vitest) {
     },
   ])('processSwitcher', ({ ver, val }) => {
     expect(processSwitcher(ver, ...cases)).toBe(val);
+  });
+
+  describe('getLog4jArg', () => {
+    const v1_16_5 = asBrand(VersionId, '1.16.5');
+
+    test('バニラ系のサーバーは，Mojang の設定ファイルに差し替える', () => {
+      expect(getLog4jArg({ type: 'vanilla', id: v1_16_5 })).toBe(
+        '-Dlog4j.configurationFile=log4j2_112-116.xml'
+      );
+      expect(getLog4jArg({ type: 'forge', id: v1_16_5 })).toBe(
+        '-Dlog4j.configurationFile=log4j2_112-116.xml'
+      );
+    });
+
+    // 設定ファイルを差し替えると，コンソールに出力されなくなる・起動が止まる（#346）
+    test.each(['spigot', 'papermc', 'mohistmc'] as const)(
+      'Bukkit 系のサーバー（%s）は，設定ファイルを差し替えずに lookup を止める',
+      (type) => {
+        expect(getLog4jArg({ type, id: v1_16_5 })).toBe(
+          '-Dlog4j2.formatMsgNoLookups=true'
+        );
+        expect(getLog4jArg({ type, id: asBrand(VersionId, '1.12.2') })).toBe(
+          '-Dlog4j2.formatMsgNoLookups=true'
+        );
+      }
+    );
+
+    // 1.7〜1.11 の log4j は noLookups の指定に対応していないため，設定ファイルで対処する
+    test('1.7〜1.11 は，Bukkit 系のサーバーも設定ファイルに差し替える', () => {
+      expect(
+        getLog4jArg({ type: 'spigot', id: asBrand(VersionId, '1.8.8') })
+      ).toBe('-Dlog4j.configurationFile=log4j2_17-111.xml');
+    });
+
+    test('対策が不要なバージョンでは，引数を付けない', () => {
+      const v1_21 = asBrand(VersionId, '1.21');
+      expect(getLog4jArg({ type: 'vanilla', id: v1_21 })).toBeNull();
+      expect(getLog4jArg({ type: 'spigot', id: v1_21 })).toBeNull();
+    });
+  });
+
+  test('Bukkit 系のサーバーには，設定ファイルを保存しない', async () => {
+    const saved = await saveLog4JPatch(
+      { type: 'spigot', id: asBrand(VersionId, '1.16.5') },
+      new Path('unused')
+    )();
+    expect(saved).toBeNull();
   });
 }
