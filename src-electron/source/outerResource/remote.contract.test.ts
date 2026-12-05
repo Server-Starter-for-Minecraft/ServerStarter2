@@ -41,7 +41,7 @@ describe('外部リソースの配布元', { tags: ['network'] }, () => {
     for (const { icon } of services) {
       if (icon === undefined || icon.startsWith('data:')) continue;
       const url = new URL(icon, `${OUTER_RESOURCE_BASE_URL}/${path}`).href;
-      // 失敗した場合は，取得できなかった URL を含むエラーが表示される
+      // 失敗した場合は，取得できなかった URL を含むエラーが表示される（本文の受信の途中で失敗した場合も含む）
       assertOk(await BytesData.fromURL(url));
     }
   });

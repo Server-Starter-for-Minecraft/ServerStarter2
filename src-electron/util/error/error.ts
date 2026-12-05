@@ -27,8 +27,25 @@ export function fromRuntimeError(error: unknown) {
   }
   return errorMessage.system.runtime({
     type: typeof error,
-    message: String(error),
+    message: toText(error),
   });
+}
+
+/**
+ * 例外として投げられた値を文字列にする
+ *
+ * `Object.create(null)` のように `toString` を持たない値は `String()` で文字列にすると例外を投げ，
+ * 例外の変換自体が失敗するため，その場合は値の種類（`[object Object]` など）で表す
+ *
+ * @param value 文字列にする値
+ * @returns 値の文字列表現
+ */
+function toText(value: unknown): string {
+  const hasToString =
+    (typeof value !== 'object' && typeof value !== 'function') ||
+    value === null ||
+    ('toString' in value && typeof value.toString === 'function');
+  return hasToString ? String(value) : Object.prototype.toString.call(value);
 }
 
 /**
@@ -49,13 +66,13 @@ function describeErrorMessage(
 ): string {
   visited.add(error);
   const describe = (e: unknown) => {
-    if (!(e instanceof Error)) return String(e);
+    if (!(e instanceof Error)) return toText(e);
     if (visited.has(e)) return '...';
     return describeErrorMessage(e, visited);
   };
 
   const code = 'code' in error ? error.code : undefined;
-  let message = [error.message, code === undefined ? '' : `[${String(code)}]`]
+  let message = [error.message, code === undefined ? '' : `[${toText(code)}]`]
     .filter((m) => m !== '')
     .join(' ');
   if (error instanceof AggregateError && error.errors.length > 0) {
@@ -101,6 +118,12 @@ if (import.meta.vitest) {
       expect(message).toContain('ECONNREFUSED ::1:80');
       expect(message).toContain('ECONNREFUSED 127.0.0.1:80');
       expect(message).toMatch(/^fetch failed \(cause: \[ECONNREFUSED\]/);
+    });
+
+    test('文字列にできない値が原因でも，元のエラーのメッセージを残して変換する', () => {
+      const error = new Error('outer', { cause: Object.create(null) });
+      expect(messageOf(error)).toBe('outer (cause: [object Object])');
+      expect(messageOf(Object.create(null))).toBe('[object Object]');
     });
 
     test('原因が循環していても止まる', () => {

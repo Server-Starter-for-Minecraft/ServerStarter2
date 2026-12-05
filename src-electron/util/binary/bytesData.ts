@@ -3,6 +3,7 @@ import { promises } from 'fs';
 import prismarineNbt from 'prismarine-nbt';
 import { z } from 'zod';
 import { ImageURI } from 'app/src-electron/schema/brands';
+import { ErrorMessage } from 'app/src-electron/schema/error';
 import { isError, isValid } from 'app/src-electron/util/error/error';
 import { electron } from '../electron/runtime';
 import { errorMessage } from '../error/construct';
@@ -31,6 +32,23 @@ export type Hash = {
 };
 
 /** BlobやFile等のBytesデータのクラス */
+/**
+ * URL からの取得の失敗を，どの URL への通信が失敗したかが分かるエラーにする
+ *
+ * @param url 取得しようとした URL
+ * @param error 通信の失敗を表すエラー（例外は system.runtime に変換されるが，型からは保証されないため，それ以外のエラーはキーを残す）
+ * @returns URL と失敗の内容を含むエラー
+ */
+function requestFailed(url: string, error: ErrorMessage) {
+  return errorMessage.data.url.requestFailed({
+    url,
+    message:
+      error.key === 'system.runtime'
+        ? `${error.arg.type}: ${error.arg.message}`
+        : error.key,
+  });
+}
+
 export class BytesData {
   data: Buffer;
   private constructor(data: Buffer) {
@@ -49,15 +67,7 @@ export class BytesData {
     const res = await fetchURL(url, { headers });
     if (isError(res)) {
       logger.error(res);
-      // どの URL への通信が失敗したかを，エラーの内容から分かるようにする
-      // （fetchURL は例外を system.runtime に変換するが，型からは保証されないため，それ以外のエラーはキーを残す）
-      return errorMessage.data.url.requestFailed({
-        url,
-        message:
-          res.key === 'system.runtime'
-            ? `${res.arg.type}: ${res.arg.message}`
-            : res.key,
-      });
+      return requestFailed(url, res);
     }
     if (res.status !== 200) {
       logger.error({ status: res.status, statusText: res.statusText });
@@ -72,7 +82,8 @@ export class BytesData {
     );
     if (isError(buffer)) {
       logger.error(buffer);
-      return buffer;
+      // 応答の本文の受信の途中で通信が切れた場合も，どの URL かを残す
+      return requestFailed(url, buffer);
     }
     const result = new BytesData(buffer);
 
