@@ -6,9 +6,11 @@ import { keys } from 'app/src-public/scripts/obj/obj';
 import {
   AllFileData,
   DatapackData,
+  FailedFileData,
   ModData,
   PluginData,
 } from 'app/src-electron/schema/filedata';
+import { WorldFailedAdditional, WorldID } from 'app/src-electron/schema/world';
 import { $T, tError } from 'src/i18n/utils/tFunc';
 import { useConsoleStore } from 'src/stores/ConsoleStore';
 import { useMainStore } from 'src/stores/MainStore';
@@ -30,6 +32,12 @@ export type ContentType = 'datapack' | 'plugin' | 'mod';
 const reloading = ref(false);
 /** 読み込み中に表示するワールドが切り替わり、読み込みが終わった後に再度読み込む必要があるか */
 let reloadRequested = false;
+/**
+ * 最後に読み込んだワールドの、読み込みに失敗した追加コンテンツ
+ *
+ * 導入・削除の対象にはならず、保存もしないため、ワールドのデータとは別に持つ
+ */
+const failedContents = ref<{ world: WorldID; failed: WorldFailedAdditional }>();
 
 /**
  * 追加コンテンツの導入・削除・再読み込みの操作
@@ -111,11 +119,14 @@ export function useContentActions() {
           const current = mainStore.world;
           if (current?.id !== world.id) return;
 
-          for (const key of keys(loaded)) {
+          failedContents.value = { world: world.id, failed: loaded.failed };
+
+          for (const key of keys(loaded.additional)) {
             // 種類ごとの一覧は，同じ種類のコンテンツの一覧のまま中身を置き換える
             const currentContents: AllFileData<Content>[] =
               current.additional[key];
-            const loadedContents: AllFileData<Content>[] = loaded[key];
+            const loadedContents: AllFileData<Content>[] =
+              loaded.additional[key];
             const merged = mergeReloadedContents<AllFileData<Content>>(
               currentContents,
               loadedContents
@@ -149,5 +160,16 @@ export function useContentActions() {
     }
   }
 
-  return { addContent, deleteContent, reloadContents, reloading };
+  /**
+   * 表示中のワールドで読み込みに失敗した追加コンテンツの一覧
+   *
+   * @param type 追加コンテンツの種類
+   */
+  function failed(type: ContentType): FailedFileData[] {
+    const loaded = failedContents.value;
+    if (loaded === undefined || loaded.world !== mainStore.world?.id) return [];
+    return loaded.failed[`${type}s`];
+  }
+
+  return { addContent, deleteContent, reloadContents, reloading, failed };
 }

@@ -16,6 +16,7 @@ export const jaAdditionalContents = {
   reload: '保存先から読み込み直す',
   noMatch: '検索に一致するコンテンツはありません',
   folder: 'フォルダ',
+  failedLoading: '読み込めませんでした',
   needReboot: '変更を反映するにはサーバーの再起動が必要です',
   deleteDialog: {
     title: '{type}の削除',

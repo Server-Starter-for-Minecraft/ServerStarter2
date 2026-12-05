@@ -8,6 +8,7 @@ import {
 import {
   AllFileData,
   CacheFileData,
+  FailedFileData,
   fileDataKey,
   NewFileData,
   WorldFileData,
@@ -21,6 +22,14 @@ import { withError } from 'app/src-electron/util/error/witherror';
 import { asyncForEach, asyncMap } from 'app/src-electron/util/obj/objmap';
 import { genUUIDOf } from 'app/src-electron/util/random/uuid';
 import { getWorldHandler } from '../world/registry';
+
+/** ワールドの保存先から読み込んだ追加コンテンツ */
+export type LoadedFiles<T extends Record<string, unknown>> = {
+  /** 読み込めたコンテンツ */
+  contents: WorldFileData<T>[];
+  /** 読み込みに失敗したコンテンツ */
+  failed: FailedFileData[];
+};
 
 export class ServerAdditionalFiles<T extends Record<string, unknown>> {
   constructor(
@@ -172,37 +181,35 @@ export class ServerAdditionalFiles<T extends Record<string, unknown>> {
    *
    * @param cwdPath ワールド（サーバー）のフォルダ
    * @param id 読み込んだコンテンツに付けるワールドの ID
-   * @returns 読み込めたコンテンツの一覧と，読み込めなかったコンテンツのエラー
+   * @returns 読み込めたコンテンツと読み込みに失敗したコンテンツの一覧（エラーには，読み込みに失敗したコンテンツのエラーも含む）
    */
-  async load(
-    cwdPath: Path,
-    id: WorldID
-  ): Promise<WithError<WorldFileData<T>[]>> {
+  async load(cwdPath: Path, id: WorldID): Promise<WithError<LoadedFiles<T>>> {
+    const empty: LoadedFiles<T> = { contents: [], failed: [] };
     const dirPath = cwdPath.child(this.childPath);
     if (!(await dirPath.exists())) {
       const made = await dirPath.mkdir();
-      if (isError(made)) return withError([], [made]);
+      if (isError(made)) return withError(empty, [made]);
     }
     const paths = await dirPath.iter();
-    if (isError(paths)) return withError([], [paths]);
+    if (isError(paths)) return withError(empty, [paths]);
 
     const loaded = await asyncMap(paths, async (x) => this.loader(x, false));
     const isFiles = await this.isFiles(paths);
 
-    const array = zip(zip(paths, isFiles), loaded)
-      .filter(
-        (x): x is [[Path, boolean], T] => x[1] !== undefined && isValid(x[1])
-      )
-      .map<WorldFileData<T>>(([[p, isFile], v]) => ({
-        ...v,
-        type: 'world',
-        id: id,
-        isFile,
-        name: p.stemname(),
-        ext: p.extname(),
-      }));
+    const contents: WorldFileData<T>[] = [];
+    const failed: FailedFileData[] = [];
+    zip(zip(paths, isFiles), loaded).forEach(([[p, isFile], v]) => {
+      const file = { isFile, name: p.stemname(), ext: p.extname() };
+      // 追加コンテンツとして扱わないファイル（undefined）は一覧に含めない
+      if (v === undefined) return;
+      if (isError(v)) failed.push({ ...file, error: v });
+      else contents.push({ ...v, ...file, type: 'world', id });
+    });
 
-    return withError(array, loaded.filter(isError));
+    return withError(
+      { contents, failed },
+      failed.map((f) => f.error)
+    );
   }
 
   async save(cwdPath: Path, value: AllFileData<T>[]): Promise<WithError<void>> {
@@ -259,9 +266,10 @@ export class ServerAdditionalFiles<T extends Record<string, unknown>> {
 
     // 削除すべきファイル一覧
     const keepKeys = new Set(value.map(fileDataKey));
-    const deletFiles = loaded.value
-      .filter((x): x is WorldFileData<T> => x !== undefined && isValid(x))
-      .filter((file) => !keepKeys.has(fileDataKey(file)));
+    // （読み込みに失敗したコンテンツは，画面の一覧に無くても削除しない）
+    const deletFiles = loaded.value.contents.filter(
+      (file) => !keepKeys.has(fileDataKey(file))
+    );
 
     // 非同期で削除
     const deleteErrs = await asyncMap(deletFiles, async (x) =>

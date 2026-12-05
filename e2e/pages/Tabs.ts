@@ -176,6 +176,18 @@ export class ContentsTab {
   }
 
   /**
+   * 読み込みに失敗した追加済みのコンテンツ（失敗の理由とともに一覧に表示される）
+   *
+   * @param name コンテンツの名前
+   */
+  failed(name: string) {
+    return this.page
+      .getByRole('listitem')
+      .filter({ hasText: name })
+      .filter({ hasText: '読み込めませんでした' });
+  }
+
+  /**
    * コンテンツをフォルダから追加する（フォルダの選択は事前に `reserveOpenDialog` で予約する）
    */
   async addFromFolder() {

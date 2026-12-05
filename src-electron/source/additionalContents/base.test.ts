@@ -115,7 +115,7 @@ describe('導入済みの追加コンテンツの読み込み', () => {
 
     const loaded = await datapackFiles.load(serverPath, genUUIDOf(WorldID));
 
-    expect(loaded.value).toEqual([]);
+    expect(loaded.value).toEqual({ contents: [], failed: [] });
     expect(loaded.errors).toHaveLength(1);
     expect(loaded.errors[0]).toMatchObject({
       key: 'data.path.creationFailed',
@@ -124,5 +124,52 @@ describe('導入済みの追加コンテンツの読み込み', () => {
         path: serverPath.child(LEVEL_NAME, 'datapacks').path,
       },
     });
+  });
+});
+
+describe('読み込みに失敗した追加コンテンツ', () => {
+  test('読み込めなかったコンテンツを，名前とエラーとともに一覧で返す', async () => {
+    // pack.mcmeta の無いフォルダは，データパックとして読み込めない
+    const datapacks = serverPath.child(LEVEL_NAME, 'datapacks');
+    await datapacks.child('BrokenPack').mkdir(true);
+    await datapacks
+      .child('ValidPack', 'pack.mcmeta')
+      .writeText(
+        JSON.stringify({ pack: { pack_format: 48, description: 'valid' } })
+      );
+
+    const loaded = await datapackFiles.load(serverPath, genUUIDOf(WorldID));
+
+    expect(loaded.value.contents.map((d) => d.name)).toEqual(['ValidPack']);
+    expect(loaded.value.failed).toHaveLength(1);
+    expect(loaded.value.failed[0]).toMatchObject({
+      name: 'BrokenPack',
+      ext: '',
+      isFile: false,
+      error: { key: 'data.path.notFound' },
+    });
+  });
+
+  test('読み込めなかったコンテンツは，保存しても削除しない', async () => {
+    const mods = serverPath.child('mods');
+    await mods.child('Broken.txt').writeText('not a mod');
+
+    // 画面には読み込めたコンテンツのみを表示するため，保存する一覧にも含まれない
+    // （変更前から削除していなかったが，読み込みの結果の形を変えたため，削除の対象に入らないことを確かめる）
+    await modFiles.save(serverPath, []);
+
+    expect(await mods.child('Broken.txt').exists()).toBe(true);
+  });
+
+  test('mods フォルダの中のフォルダは，読み込みに失敗した MOD として扱わない', async () => {
+    const mods = serverPath.child('mods');
+    await mods.child('config').mkdir(true);
+    await mods.child('SampleMod.jar').writeText('dummy jar');
+
+    const loaded = await modFiles.load(serverPath, genUUIDOf(WorldID));
+
+    expect(loaded.value.contents.map((m) => m.name)).toEqual(['SampleMod']);
+    expect(loaded.value.failed).toEqual([]);
+    expect(loaded.errors).toEqual([]);
   });
 });

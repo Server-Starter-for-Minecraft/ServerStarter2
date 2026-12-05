@@ -18,6 +18,7 @@ export const enAdditionalContents: MessageSchema['additionalContents'] = {
   reload: 'Reload from the save location',
   noMatch: 'No contents match the search',
   folder: 'folder',
+  failedLoading: 'Failed to load',
   needReboot: 'A server restart is required for the changes to take effect',
   deleteDialog: {
     title: 'Checking delete the {type}',
