@@ -1,0 +1,66 @@
+// @ts-check
+import { createRuleTester } from '../utils/ruleTester.js';
+import noBooleanSuccessAssertion from './no-boolean-success-assertion.js';
+
+const ruleTester = createRuleTester();
+
+/**
+ * テストのコードで使う，Vitest の expect と ServerStarter2 のエラーの判定関数の宣言
+ *
+ * 判定関数は宣言元のファイルで特定するため，別のファイル（fixtures/errorGuard.ts）から import する
+ */
+const PRELUDE = `
+import { expect } from 'vitest';
+import { isError, isValid, isError as failed, Failable } from './errorGuard';
+declare const x: Failable<number>;
+`;
+
+const guards = [
+  { name: 'isError', kind: 'error', declarationFile: /errorGuard\.ts$/ },
+  { name: 'isValid', kind: 'valid', declarationFile: /errorGuard\.ts$/ },
+];
+
+/**
+ * @param {string} code 検査するコード
+ */
+const withPrelude = (code) => ({
+  code: `${PRELUDE} ${code}`,
+  options: [{ guards }],
+});
+
+ruleTester.run('no-boolean-success-assertion', noBooleanSuccessAssertion, {
+  valid: [
+    // 失敗を確かめるものは，失敗したときに表示される値が成功の値のため対象外
+    'expect(isError(x)).toBe(true);',
+    'expect(isValid(x)).toBe(false);',
+    'expect(isError(x)).toBeTruthy();',
+    'expect(isValid(x)).toBeFalsy();',
+    'expect(isError(x)).not.toBe(false);',
+    'expect(!isError(x)).toBe(false);',
+    // 真偽値のリテラル以外との比較は対象外
+    'declare const b: boolean; expect(isError(x)).toBe(b);',
+    // 同名の別の関数（判定関数の宣言元と異なる）は対象外
+    'function f() { const isError = (_: unknown) => false; expect(isError(x)).toBe(false); }',
+    // Vitest 以外の同名の関数は対象外
+    'function g() { const expect = (_: unknown) => ({ toBe: (_v: boolean) => {} }); expect(isError(x)).toBe(false); }',
+  ].map(withPrelude),
+  invalid: [
+    'expect(isError(x)).toBe(false);',
+    'expect(isError(x)).toEqual(false);',
+    'expect(isError(x)).toStrictEqual(false);',
+    'expect(isValid(x)).toBe(true);',
+    'expect(isError(x)).toBeFalsy();',
+    'expect(isValid(x)).toBeTruthy();',
+    // `.not` で反転したもの
+    'expect(isError(x)).not.toBe(true);',
+    'expect(isValid(x)).not.toBeFalsy();',
+    // `!` で反転したもの
+    'expect(!isError(x)).toBe(true);',
+    'expect(!isValid(x)).toBeFalsy();',
+    // 別名で import した判定関数
+    'expect(failed(x)).toBe(false);',
+  ].map((code) => ({
+    ...withPrelude(code),
+    errors: [{ messageId: 'useAssertOk' }],
+  })),
+});

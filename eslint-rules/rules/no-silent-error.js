@@ -5,8 +5,9 @@ import {
   ESLintUtils,
 } from '@typescript-eslint/utils';
 import { createRule } from '../utils/createRule.js';
+import { findErrorGuard } from '../utils/errorGuard.js';
 import { reportOutsideInSourceTest } from '../utils/scope.js';
-import { containsError, resolveSymbol } from '../utils/types.js';
+import { containsError } from '../utils/types.js';
 
 /**
  * エラーを確認した後に，そのエラーを使わずに処理を終える（握りつぶす）ことを禁止する
@@ -140,17 +141,10 @@ export default createRule({
       ) {
         return undefined;
       }
-      const symbol = resolveSymbol(
+      const guard = findErrorGuard(
         checker,
-        services.esTreeNodeToTSNodeMap.get(expr.callee)
-      );
-      if (symbol === undefined) return undefined;
-      const guard = guards.find(
-        (g) =>
-          g.name === symbol.getName() &&
-          (symbol.declarations ?? []).some((d) =>
-            g.declarationFile.test(d.getSourceFile().fileName)
-          )
+        services.esTreeNodeToTSNodeMap.get(expr.callee),
+        guards
       );
       if (guard === undefined) return undefined;
       const errorWhenTrue = (guard.kind === 'error') !== negated;

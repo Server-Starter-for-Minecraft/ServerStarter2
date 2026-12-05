@@ -1,6 +1,7 @@
 // @ts-check
 import { builtinRules } from 'eslint/use-at-your-own-risk';
 import noBlockingCall from './rules/no-blocking-call.js';
+import noBooleanSuccessAssertion from './rules/no-boolean-success-assertion.js';
 import noException from './rules/no-exception.js';
 import noFailableCast from './rules/no-failable-cast.js';
 import noFailableCondition from './rules/no-failable-condition.js';
@@ -36,6 +37,7 @@ const wrappedBuiltinRules = Object.fromEntries(
 const rules = {
   ...wrappedBuiltinRules,
   'no-blocking-call': noBlockingCall,
+  'no-boolean-success-assertion': noBooleanSuccessAssertion,
   'no-exception': noException,
   'no-failable-cast': noFailableCast,
   'no-failable-condition': noFailableCondition,
