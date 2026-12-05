@@ -37,6 +37,7 @@ ruleTester.run('no-boolean-success-assertion', noBooleanSuccessAssertion, {
     'expect(isValid(x)).toBeFalsy();',
     'expect(isError(x)).not.toBe(false);',
     'expect(!isError(x)).toBe(false);',
+    'expect(isError(x) as boolean).toBe(true);',
     // 真偽値のリテラル以外との比較は対象外
     'declare const b: boolean; expect(isError(x)).toBe(b);',
     // 真偽値を比較した式を渡すものは対象外（判定関数の戻り値を直接確かめるものだけを対象とする）
@@ -65,6 +66,13 @@ ruleTester.run('no-boolean-success-assertion', noBooleanSuccessAssertion, {
     // !! で真偽値にしたもの・省略可能な呼び出し
     'expect(!!isValid(x)).toBe(true);',
     'expect(isError(x))?.toBe(false);',
+    // 型アサーションなど，値を変えない型の構文を挟んだもの
+    'expect(isError(x) as boolean).toBe(false);',
+    'expect(!(isValid(x) as boolean)).toBe(false);',
+    'expect(isError(x) satisfies boolean).toBeFalsy();',
+    // void で捨てる・未使用の変数に入れるもの
+    'void expect(isError(x)).toBe(false);',
+    'const unused = expect(isError(x)).toBe(false);',
     // 別名で import した判定関数
     'expect(failed(x)).toBe(false);',
   ].map((code) => ({

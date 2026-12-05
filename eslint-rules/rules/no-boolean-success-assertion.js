@@ -126,12 +126,24 @@ export default createRule({
     function errorWhenTrue(node) {
       let negated = false;
       let expr = node;
-      while (
-        expr.type === AST_NODE_TYPES.UnaryExpression &&
-        expr.operator === '!'
-      ) {
-        negated = !negated;
-        expr = expr.argument;
+      // 値を変えない型の構文（`as`・`satisfies`・`!`）を外しながら，否定（`!`）を数える
+      for (;;) {
+        if (
+          expr.type === AST_NODE_TYPES.UnaryExpression &&
+          expr.operator === '!'
+        ) {
+          negated = !negated;
+          expr = expr.argument;
+        } else if (
+          expr.type === AST_NODE_TYPES.TSAsExpression ||
+          expr.type === AST_NODE_TYPES.TSSatisfiesExpression ||
+          expr.type === AST_NODE_TYPES.TSTypeAssertion ||
+          expr.type === AST_NODE_TYPES.TSNonNullExpression
+        ) {
+          expr = expr.expression;
+        } else {
+          break;
+        }
       }
       if (expr.type !== AST_NODE_TYPES.CallExpression) return undefined;
       const guard = findErrorGuard(
