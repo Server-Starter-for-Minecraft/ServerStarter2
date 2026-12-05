@@ -3,6 +3,7 @@ import { promises } from 'fs';
 import prismarineNbt from 'prismarine-nbt';
 import { z } from 'zod';
 import { ImageURI } from 'app/src-electron/schema/brands';
+import { ErrorMessage } from 'app/src-electron/schema/error';
 import { isError, isValid } from 'app/src-electron/util/error/error';
 import { electron } from '../electron/runtime';
 import { errorMessage } from '../error/construct';
@@ -31,6 +32,23 @@ export type Hash = {
 };
 
 /** BlobやFile等のBytesデータのクラス */
+/**
+ * URL からの取得の失敗を，どの URL への通信が失敗したかが分かるエラーにする
+ *
+ * @param url 取得しようとした URL
+ * @param error 通信の失敗を表すエラー（例外は system.runtime に変換されるが，型からは保証されないため，それ以外のエラーはキーを残す）
+ * @returns URL と失敗の内容を含むエラー
+ */
+function requestFailed(url: string, error: ErrorMessage) {
+  return errorMessage.data.url.requestFailed({
+    url,
+    message:
+      error.key === 'system.runtime'
+        ? `${error.arg.type}: ${error.arg.message}`
+        : error.key,
+  });
+}
+
 export class BytesData {
   data: Buffer;
   private constructor(data: Buffer) {
@@ -49,7 +67,7 @@ export class BytesData {
     const res = await fetchURL(url, { headers });
     if (isError(res)) {
       logger.error(res);
-      return res;
+      return requestFailed(url, res);
     }
     if (res.status !== 200) {
       logger.error({ status: res.status, statusText: res.statusText });
@@ -64,7 +82,8 @@ export class BytesData {
     );
     if (isError(buffer)) {
       logger.error(buffer);
-      return buffer;
+      // 応答の本文の受信の途中で通信が切れた場合も，どの URL かを残す
+      return requestFailed(url, buffer);
     }
     const result = new BytesData(buffer);
 
@@ -82,8 +101,10 @@ export class BytesData {
       return result;
     }
 
-    const msg = `hash value missmatch expected: ${hash} calculated: ${calcHash}`;
-    logger.error(msg);
+    logger.error('hash value mismatch', {
+      expected: hash.value,
+      calculated: calcHash,
+    });
     return errorMessage.data.hashNotMatch({
       hashtype: hash.type,
       type: 'url',
@@ -407,9 +428,7 @@ if (import.meta.vitest) {
         'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAYAAADED76LAAAACXBIWXMAAAsTAAALEwEAmpwYAAAARElEQVR4nGNI9rT5jw3vZRAG0wz4JFEUfNgwAYxBkiAaRQG6JAyDFcAkkCVjwv////XrF5iNUwEIgBWgG4uOwSbgUwAA9rumUIV0HXQAAAAASUVORK5CYII=';
       const data4 = await BytesData.fromBase64URI(base64uri);
       assertOk(data4);
-      expect(
-        isError(await data4.write(workPath.child('sample.png').path))
-      ).toBe(false);
+      assertOk(await data4.write(workPath.child('sample.png').path));
       await expect(data4.encodeURI('image/png')).resolves.toBe(base64uri);
 
       // URL
@@ -479,7 +498,7 @@ if (import.meta.vitest) {
         type: 'sha1',
         value: sha1,
       });
-      expect(isError(bytes)).toBe(false);
+      assertOk(bytes);
 
       // ハッシュ値が一致しない場合はエラー
       const mismatch = await BytesData.fromURL(server.url('/text'), {
@@ -487,6 +506,48 @@ if (import.meta.vitest) {
         value: '0000000000000000000000000000000000000000',
       });
       expect(isError(mismatch)).toBe(true);
+    });
+
+    test('通信そのものに失敗した場合は，URL と失敗の原因をエラーに含める', async () => {
+      // 使われていないポート（一度開いて閉じる）へ接続し，接続を拒否させる
+      const { createServer } = await import('node:net');
+      const probe = createServer();
+      await new Promise<void>((resolve) => probe.listen(0, resolve));
+      const address = probe.address();
+      const port = typeof address === 'object' && address ? address.port : 0;
+      await new Promise((resolve) => probe.close(resolve));
+      const url = `http://127.0.0.1:${port}/closed`;
+
+      const res = await BytesData.fromURL(url);
+      // 失敗の理由（接続の拒否）が，fetch の例外の原因（cause）から取り出されている（#352）
+      expect(res).toMatchObject({
+        key: 'data.url.requestFailed',
+        arg: { url },
+      });
+      expect(JSON.stringify(res)).toContain('ECONNREFUSED');
+    });
+
+    test('応答の本文の受信の途中で通信が切れた場合も，URL をエラーに含める', async () => {
+      // 応答の先頭（HTTP 200）を返した後，本文の途中で接続を切るサーバー
+      const { createServer } = await import('node:http');
+      const server = createServer((_req, res) => {
+        res.writeHead(200, { 'Content-Length': '100' });
+        res.write('partial', () => res.socket?.destroy());
+      });
+      await new Promise<void>((resolve) =>
+        server.listen(0, '127.0.0.1', resolve)
+      );
+      const address = server.address();
+      const port = typeof address === 'object' && address ? address.port : 0;
+      const url = `http://127.0.0.1:${port}/partial`;
+
+      const res = await BytesData.fromURL(url);
+      await new Promise((resolve) => server.close(resolve));
+
+      expect(res).toMatchObject({
+        key: 'data.url.requestFailed',
+        arg: { url },
+      });
     });
   });
 }

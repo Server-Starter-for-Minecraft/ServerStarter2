@@ -357,6 +357,11 @@ const baseConfig = tseslint.config(
       'serverstarter/no-failable-cast': 'error',
       'serverstarter/no-failable-condition': 'error',
       'serverstarter/no-silent-error': ['error', { guards: ERROR_GUARDS }],
+      // テストで成功を `expect(isError(x)).toBe(false)` のように確かめると，失敗したときにエラーの内容が残らない（#352）
+      'serverstarter/no-boolean-success-assertion': [
+        'error',
+        { guards: ERROR_GUARDS },
+      ],
       // 結果を変数に入れて使わない形で，失敗の確認を回避することも防ぐ
       // （位置で受け取る引数のみ `_` 始まりで未使用を許可する。変数は `_` 始まりでも未使用を許可しない）
       '@typescript-eslint/no-unused-vars': [

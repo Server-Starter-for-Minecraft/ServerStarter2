@@ -167,7 +167,7 @@ if (import.meta.vitest) {
         mcRuntimeManifest,
         JavaMajorVersion.parse(17)
       );
-      expect(isError(runtime1)).toBeFalsy();
+      assertOk(runtime1);
       expect(runtime1).toEqual({
         type: 'minecraft',
         version: 'java-runtime-gamma',
@@ -178,7 +178,7 @@ if (import.meta.vitest) {
         mcRuntimeManifest,
         JavaMajorVersion.parse(23)
       );
-      expect(isError(runtime2)).toBeFalsy();
+      assertOk(runtime2);
       expect(runtime2).toEqual({
         type: 'minecraft',
         version: 'java-runtime-delta',

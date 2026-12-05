@@ -1,3 +1,4 @@
+import { assertOk } from 'app/test/util/assert';
 import { describe, expect, test } from 'vitest';
 import { fromJSONSchema, z } from 'zod';
 import { Path } from 'app/src-electron/util/binary/path';
@@ -40,8 +41,8 @@ describe('配布ファイルの JSON Schema による検証', () => {
     '同梱データ（$fileName）は検証に合格する',
     async (def) => {
       const text = await bundledDir.child(distributionPath(def)).readText();
-      expect(isValid(text)).toBe(true);
-      expect(validate(def, JSON.parse(text as string))).toBe(true);
+      assertOk(text);
+      expect(validate(def, JSON.parse(text))).toBe(true);
     }
   );
 
