@@ -87,25 +87,40 @@ async function loadEachVersion(
   const parsedEachVerJson = await jsonBytes.json(mohistEachVersionZod);
   if (isError(parsedEachVerJson)) return parsedEachVerJson;
 
-  const builds = parsedEachVerJson
-    .filter((b) => b.id)
-    .map((b) => {
-      return {
-        id: b.id,
-        name: b.commit.hash,
-        forge_version: b.loader?.forge_version,
-        jar: {
-          sha256: b.file_sha256,
-          url: mohistJarURL(versionName, b.id),
-        },
-      };
-    })
-    .reverse();
+  const builds = sortBuildsNewestFirst(
+    parsedEachVerJson
+      .filter((b) => b.id)
+      .map((b) => {
+        return {
+          id: b.id,
+          name: b.commit.hash,
+          forge_version: b.loader?.forge_version,
+          jar: {
+            sha256: b.file_sha256,
+            url: mohistJarURL(versionName, b.id),
+          },
+        };
+      })
+  );
 
   return {
     id: asBrand(VersionId, versionName),
     builds,
   };
+}
+
+/**
+ * ビルドを新しい順（ビルド番号の降順）に並べる
+ *
+ * 画面とサーバーの準備では先頭のビルドを最新（推奨）として扱う。
+ * APIの返す順序は保証されていない（以前は古い順，現在は公開日の新しい順で，公開日とビルド番号の順も一部食い違う）ため，
+ * サーバー側で採番されるビルド番号で並べる
+ *
+ * @param builds ビルドの一覧
+ * @returns 新しい順に並べた一覧（元の一覧は変更しない）
+ */
+function sortBuildsNewestFirst<T extends { id: number }>(builds: T[]): T[] {
+  return [...builds].sort((a, b) => b.id - a.id);
 }
 
 /** In Source Testing */
@@ -115,6 +130,30 @@ if (import.meta.vitest) {
   const assertOk: typeof assertions.assertOk = assertions.assertOk;
   const assertDefined: typeof assertions.assertDefined =
     assertions.assertDefined;
+  test('API の返す順序によらず，ビルドは新しい順（ビルド番号の降順）に並ぶ', async () => {
+    // 1.16.5 のAPIの返す順序（公開日の新しい順で，ビルド番号の順とは一部食い違う）
+    const apiOrder = [362, 175, 105, 96, 92, 91, 62, 63, 64, 65];
+    const response = apiOrder.map((id) => ({
+      id,
+      commit: { hash: `hash${id}`, changelog: '', author: '', commit_date: '' },
+    }));
+    const spy = vi
+      .spyOn(BytesData, 'fromURL')
+      .mockImplementation(async () =>
+        BytesData.fromBuffer(Buffer.from(JSON.stringify(response)))
+      );
+    try {
+      const version = await loadEachVersion('1.16.5');
+      assertOk(version);
+      // 画面とサーバーの準備では，先頭のビルドを最新（推奨）として扱う
+      expect(version.builds.map((b) => b.id)).toEqual([
+        362, 175, 105, 96, 92, 91, 65, 64, 63, 62,
+      ]);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   test(
     'mohist correct jar download',
     { tags: ['network'], timeout: 60 * 10 ** 3 },

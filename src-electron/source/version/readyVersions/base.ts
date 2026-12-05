@@ -12,6 +12,7 @@ import {
 import { UnknownVersion, Version } from '../../../schema/version';
 import { Path } from '../../../util/binary/path';
 import { getLog4jArg, saveLog4JPatch } from './utils/log4j';
+import { removeUnsupportedNoGui } from './utils/noGui';
 import {
   generateVersionJsonHandler,
   replaceEmbedArgs,
@@ -199,7 +200,7 @@ export abstract class ReadyVersion<
 
     // Log4J対応
     const log4JPatchPath = await saveLog4JPatch(
-      this._version.id,
+      this._version,
       this.cachePath,
       progress
     )();
@@ -304,12 +305,14 @@ export abstract class ReadyVersion<
     return {
       runtime: runtime,
       getCommand: (option: { jvmArgs: string[] }) => {
-        const log4jArg = getLog4jArg(this._version.id);
-        return replaceEmbedArgs(verJson.arguments, {
+        const log4jArg = getLog4jArg(this._version);
+        const args = replaceEmbedArgs(verJson.arguments, {
           JAR_PATH: [getJarPath(targetPath).path],
           JVM_ARGUMENT: option.jvmArgs,
           LOG4J_ARG: log4jArg ? [log4jArg] : [],
         });
+        // `--nogui` は作成済みのキャッシュ（version.json）にも含まれるため，起動の引数を作るときに直す
+        return removeUnsupportedNoGui(this._version, args);
       },
     };
   }
@@ -329,7 +332,7 @@ export abstract class RemoveVersion<
     const paths = [getJarPath(targetPath)];
 
     // Log4J対応（対象ファイル名取得のみのため，`saveLog4JPatch()`にprogressは設定しない）
-    const log4JPatchPath = await saveLog4JPatch(this._version.id, targetPath)();
+    const log4JPatchPath = await saveLog4JPatch(this._version, targetPath)();
     if (isValid(log4JPatchPath) && log4JPatchPath !== null) {
       paths.push(log4JPatchPath);
     }

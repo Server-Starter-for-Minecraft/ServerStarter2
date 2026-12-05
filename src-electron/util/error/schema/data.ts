@@ -148,6 +148,9 @@ export type PathContentErrors = {
   // 不適なカスタムマップ
   invalidCustomMap: PathErrorContent;
 
+  // 起動に必要な Java のバージョンを読み取れないサーバーの Jar
+  invalidServerJar: PathErrorContent;
+
   // level.datが複数格納されたカスタムマップのzipファイル
   customMapZipWithMultipleLevelDat: ErrorMessageContent<{
     // .zipのパス

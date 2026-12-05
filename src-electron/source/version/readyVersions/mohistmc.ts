@@ -1,5 +1,6 @@
 import { GroupProgressor } from 'app/src-electron/common/progress';
 import { Failable } from 'app/src-electron/schema/error';
+import { Runtime } from 'app/src-electron/schema/runtime';
 import { MohistmcVersion, VersionId } from 'app/src-electron/schema/version';
 import { BytesData, Hash } from 'app/src-electron/util/binary/bytesData';
 import { Path } from 'app/src-electron/util/binary/path';
@@ -7,7 +8,9 @@ import { deepcopy } from 'app/src-electron/util/deepcopy';
 import { isError } from 'app/src-electron/util/error/error';
 import { JsonSourceHandler } from 'app/src-electron/util/wrapper/jsonFile';
 import { asBrand } from 'app/src-electron/util/zod/brand';
+import { sourceLoggers } from '../../sourceLogger';
 import { ExecRuntime, getJarPath, ReadyVersion, RemoveVersion } from './base';
+import { getRequiredJava, satisfyRequiredJava } from './utils/jarJava';
 import { VersionJson } from './utils/versionJson';
 import { getVanillaVersionJson } from './vanilla';
 
@@ -66,6 +69,28 @@ export class ReadyMohistMCVersion extends ReadyVersion<MohistmcVersion> {
     return getJarPath(this.cachePath).write(downloadJar);
   }
 
+  /**
+   * MohistMC のビルドが必要とする Java で起動する
+   *
+   * MohistMC はバニラと異なる Java でビルドされていることがあり（1.16.5 はビルド 65 が Java 17，最新のビルド 362 が Java 11），
+   * 配布元の API は必要な Java のバージョンを返さないため，ダウンロードした Jar から読み取る
+   * （`version.json` に書き込まないことで，作成済みのキャッシュにも適用する）。
+   * Java の要件は補正のための情報のため，読み取れない場合はログに残し，バニラと同じランタイムで起動を続ける
+   */
+  protected async getRuntime(
+    verJsonHandler: JsonSourceHandler<VersionJson>
+  ): Promise<Failable<Runtime>> {
+    const runtime = await super.getRuntime(verJsonHandler);
+    if (isError(runtime)) return runtime;
+
+    const required = await getRequiredJava(getJarPath(this.cachePath));
+    if (isError(required)) {
+      sourceLoggers().version.mohistmc.getRuntime().warn(required);
+      return runtime;
+    }
+    return satisfyRequiredJava(runtime, required);
+  }
+
   get serverID(): string {
     return getServerID(this._version);
   }
@@ -112,8 +137,61 @@ if (import.meta.vitest) {
 
     const { createFromURLMock } = await import('../test/fromURLMock.fixtures');
     vi.spyOn(BytesData, 'fromURL').mockImplementation(
-      createFromURLMock([{ suffix: '/download', fileName: 'sample.jar' }])
+      createFromURLMock([
+        { suffix: '/download', fileName: 'sample.jar' },
+        { suffix: '-java17.jar', fileName: 'sample-java17.jar' },
+        // Jar として読めないファイル
+        { suffix: '-broken.jar', fileName: 'sample.xml' },
+      ])
     );
+
+    test('Jar から必要な Java を読み取れない場合は，バニラと同じ Java で起動する', async () => {
+      const broken: MohistmcVersion = {
+        type: 'mohistmc',
+        id: asBrand(VersionId, '1.16'),
+        buildId: 2,
+        buildName: 'broken',
+        jar: { url: 'https://example.com/mohist-broken.jar', sha256: '' },
+      };
+      const readyOperator = new ReadyMohistMCVersion(broken, cacheFolder);
+      await readyOperator.cachePath.remove();
+
+      const res = await readyOperator.completeReady4VersionFiles(
+        serverFolder.child('broken'),
+        async (_runtime) => {}
+      );
+      assertOk(res);
+      expect(res.runtime).toEqual({ type: 'minecraft', version: 'jre-legacy' });
+    });
+
+    test('バニラが Java 8 のバージョンでも，Java 17 でビルドされた MohistMC は Java 17 で起動する', async () => {
+      // MohistMC 1.16.5 のビルド 65 は，バニラ（Java 8）と異なり Java 17 でビルドされている（#348）
+      const ver16: MohistmcVersion = {
+        type: 'mohistmc',
+        id: asBrand(VersionId, '1.16'),
+        buildId: 1,
+        buildName: 'java17',
+        jar: { url: 'https://example.com/mohist-java17.jar', sha256: '' },
+      };
+      const outputPath = serverFolder.child('java17');
+      const readyOperator = new ReadyMohistMCVersion(ver16, cacheFolder);
+      await readyOperator.cachePath.remove();
+
+      // 前提: バニラの 1.16 は Java 8（jre-legacy）で起動する
+      const vanilla = await getVanillaVersionJson(ver16.id, cacheFolder, false);
+      assertOk(vanilla);
+      expect(vanilla.javaVersion?.component).toBe('jre-legacy');
+
+      const res = await readyOperator.completeReady4VersionFiles(
+        outputPath,
+        async (_runtime) => {}
+      );
+      assertOk(res);
+      expect(res.runtime).toEqual({
+        type: 'minecraft',
+        version: 'java-runtime-gamma',
+      });
+    });
 
     test('setMohistJar', { timeout: 1000 * 60 }, async () => {
       const outputPath = serverFolder.child(ver20.id);
