@@ -235,6 +235,31 @@ export const E2E_RESTRICTED_APIS = [
   },
 ];
 
+/**
+ * フロントエンドで呼び出しを禁止する API（`serverstarter/no-restricted-api`）
+ *
+ * 呼び出し先の宣言元（型定義ファイル）と名前で判定する
+ *
+ * @type {import('./rules/no-restricted-api.js').RestrictedApi[]}
+ */
+export const FRONTEND_RESTRICTED_APIS = [
+  {
+    // getCssVar は呼んだ時点の値を返すだけで Vue の再描画の対象にならないため，
+    // ダークモード・色覚サポートを切り替えても色が変わらない（#164）
+    declarationFile: /\/quasar\/dist\/types\/utils\.d\.ts$/,
+    name: /^getCssVar$/,
+    message:
+      'テーマの切り替えに追従しません。CSS では var(--q-primary) を，色の値が必要な場合は useThemeColors（src/components/util/themeColors.ts）を使ってください',
+  },
+  {
+    // colors.getPaletteColor も CSS の変数をその時点で読むだけのため，同じ理由で禁止する
+    declarationFile: /\/quasar\/dist\/types\/utils\/colors\.d\.ts$/,
+    name: /^getPaletteColor$/,
+    message:
+      'テーマの切り替えに追従しません。CSS では var(--q-primary) を，色の値が必要な場合は useThemeColors（src/components/util/themeColors.ts）を使ってください',
+  },
+];
+
 /** テストのファイル（テスト専用の補助ファイルを含む） */
 export const TEST_FILES = [
   '**/*.test.ts',

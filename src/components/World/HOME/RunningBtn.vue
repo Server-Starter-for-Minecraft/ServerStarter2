@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { getCssVar } from 'quasar';
 import { assets } from 'src/assets/assets';
 import { runServer, useConsoleStore } from 'src/stores/ConsoleStore';
 import { useMainStore } from 'src/stores/MainStore';
+import { useThemeColors } from 'src/components/util/themeColors';
 import SsBtn from 'src/components/util/base/ssBtn.vue';
 import SsI18nT from 'src/components/util/base/ssI18nT.vue';
 
@@ -14,6 +14,7 @@ defineProps<Prop>();
 
 const mainStore = useMainStore();
 const consoleStore = useConsoleStore();
+const themeColors = useThemeColors();
 
 function stopServer() {
   consoleStore.clickedStopBtn(mainStore.selectedWorldID);
@@ -49,9 +50,7 @@ function stopButtonState() {
     >
       <q-icon
         :name="
-          assets.svg.systemLogo_filled(
-            getCssVar('primary')?.replace('#', '%23')
-          )
+          assets.svg.systemLogo_filled(themeColors.primary.replace('#', '%23'))
         "
       />
     </q-avatar>

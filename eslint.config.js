@@ -23,6 +23,7 @@ import {
   FAILABLE_HANDLERS,
   FRONTEND_FILES,
   FRONTEND_LAYERS,
+  FRONTEND_RESTRICTED_APIS,
   IMPORT_CYCLE_OPTIONS,
   LINT_EXCEPTIONS,
   MOCKABLE_BOUNDARIES,
@@ -501,6 +502,16 @@ const baseConfig = tseslint.config(
       'serverstarter/no-restricted-api': [
         'error',
         { apis: E2E_RESTRICTED_APIS },
+      ],
+    },
+  },
+  // フロントエンドで呼び出しを禁止する API（宣言元で判定する。対象と理由は eslint-rules/config.js の FRONTEND_RESTRICTED_APIS）
+  {
+    files: FRONTEND_FILES,
+    rules: {
+      'serverstarter/no-restricted-api': [
+        'error',
+        { apis: FRONTEND_RESTRICTED_APIS },
       ],
     },
   },
