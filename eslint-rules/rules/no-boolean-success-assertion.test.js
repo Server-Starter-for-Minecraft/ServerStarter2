@@ -39,6 +39,8 @@ ruleTester.run('no-boolean-success-assertion', noBooleanSuccessAssertion, {
     'expect(!isError(x)).toBe(false);',
     // 真偽値のリテラル以外との比較は対象外
     'declare const b: boolean; expect(isError(x)).toBe(b);',
+    // 真偽値を比較した式を渡すものは対象外（判定関数の戻り値を直接確かめるものだけを対象とする）
+    'expect(isError(x) === false).toBe(true);',
     // 同名の別の関数（判定関数の宣言元と異なる）は対象外
     'function f() { const isError = (_: unknown) => false; expect(isError(x)).toBe(false); }',
     // Vitest 以外の同名の関数は対象外
@@ -57,6 +59,12 @@ ruleTester.run('no-boolean-success-assertion', noBooleanSuccessAssertion, {
     // `!` で反転したもの
     'expect(!isError(x)).toBe(true);',
     'expect(!isValid(x)).toBeFalsy();',
+    // expect.soft・メッセージ付きの expect（戻り値の型で expect を判定するため検出する）
+    'expect.soft(isError(x)).toBe(false);',
+    "expect(isError(x), 'msg').toBe(false);",
+    // !! で真偽値にしたもの・省略可能な呼び出し
+    'expect(!!isValid(x)).toBe(true);',
+    'expect(isError(x))?.toBe(false);',
     // 別名で import した判定関数
     'expect(failed(x)).toBe(false);',
   ].map((code) => ({

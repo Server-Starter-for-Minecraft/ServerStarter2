@@ -35,12 +35,7 @@ import { containsError } from '../utils/types.js';
 /** @typedef {import('@typescript-eslint/utils').TSESTree.Node} Node */
 /** @typedef {import('@typescript-eslint/utils').TSESTree.Expression} Expression */
 
-/**
- * @typedef {object} ErrorGuard
- * @property {string} name 判定関数の名前
- * @property {'error' | 'valid'} kind エラーのときに真を返すか（error），正常のときに真を返すか（valid）
- * @property {RegExp} declarationFile 宣言元のファイルのパスに一致する正規表現
- */
+/** @typedef {import('../utils/errorGuard.js').ErrorGuard} ErrorGuard */
 
 export default createRule({
   name: 'no-silent-error',

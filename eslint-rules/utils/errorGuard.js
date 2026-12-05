@@ -1,7 +1,12 @@
 // @ts-check
 import { resolveSymbol } from './types.js';
 
-/** @typedef {import('../rules/no-silent-error.js').ErrorGuard} ErrorGuard */
+/**
+ * @typedef {object} ErrorGuard
+ * @property {string} name 判定関数の名前
+ * @property {'error' | 'valid'} kind エラーのときに真を返すか（error），正常のときに真を返すか（valid）
+ * @property {RegExp} declarationFile 宣言元のファイルのパスに一致する正規表現
+ */
 
 /**
  * 呼び出している関数が，エラーの判定関数（設定 `guards`）であれば，その判定関数を返す

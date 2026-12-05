@@ -42,10 +42,12 @@ export function fromRuntimeError(error: unknown) {
  * @returns 値の文字列表現
  */
 function toText(value: unknown): string {
-  if (typeof value === 'object' && value !== null) {
+  if (
+    (typeof value === 'object' && value !== null) ||
+    typeof value === 'function'
+  ) {
     return Object.prototype.toString.call(value);
   }
-  if (typeof value === 'function') return Object.prototype.toString.call(value);
   return String(value);
 }
 

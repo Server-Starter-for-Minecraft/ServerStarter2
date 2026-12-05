@@ -19,9 +19,11 @@ import { findErrorGuard } from '../utils/errorGuard.js';
  *   原因の特定には困らないため報告しない
  * - エラーの判定関数と `expect` は，名前ではなく型チェッカーで解決した宣言で特定する
  *   （判定関数は設定 `guards`，`expect` は戻り値が Vitest の `Assertion` であるか）。別名での import も検出し，同名の別の関数は対象外とする
+ * - Vitest の `expect` 以外の書き方（`assert(!isError(x))`・chai 形式の `.to.be.false` など）は対象外
+ *   （現状のコードでは使っていない）。`expect(isValid(x) && x.y).toEqual(...)` のような論理積も対象外
  */
 
-/** @typedef {import('./no-silent-error.js').ErrorGuard} ErrorGuard */
+/** @typedef {import('../utils/errorGuard.js').ErrorGuard} ErrorGuard */
 /** @typedef {import('@typescript-eslint/utils').TSESTree.Node} Node */
 
 /** Vitest の `Assertion`（`expect` の戻り値）の宣言元のファイル */
