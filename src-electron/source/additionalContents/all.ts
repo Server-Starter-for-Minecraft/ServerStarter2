@@ -1,6 +1,11 @@
-import { ErrorMessage, WithError } from 'app/src-electron/schema/error';
-import { AllFileData } from 'app/src-electron/schema/filedata';
 import {
+  ErrorMessage,
+  Failable,
+  WithError,
+} from 'app/src-electron/schema/error';
+import { AllFileData, ContentFile } from 'app/src-electron/schema/filedata';
+import {
+  WorldAdditional,
   WorldAdditionalEdited,
   WorldContents,
   WorldID,
@@ -37,6 +42,26 @@ export const serverAllAdditionalFiles = {
       },
       errors
     );
+  },
+
+  /**
+   * 読み込みに失敗したコンテンツを，ワールドの保存先から削除する
+   *
+   * @param cwdPath ワールド（サーバー）のフォルダ
+   * @param type コンテンツの種類
+   * @param file 削除するコンテンツ
+   */
+  async removeFailed(
+    cwdPath: Path,
+    type: keyof WorldAdditional,
+    file: ContentFile
+  ): Promise<Failable<void>> {
+    const files = {
+      datapacks: datapackFiles,
+      plugins: pluginFiles,
+      mods: modFiles,
+    }[type];
+    return files.removeFailed(cwdPath, file);
   },
 
   async save(

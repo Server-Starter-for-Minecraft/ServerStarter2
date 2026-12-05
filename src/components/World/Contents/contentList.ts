@@ -17,20 +17,18 @@ export function removeContent<T extends Parameters<typeof fileDataKey>[0]>(
 }
 
 /**
- * 導入の候補から，ワールドの保存先にあるものと同じ追加コンテンツを除いた一覧を返す
+ * 導入の候補から，ワールドに導入済みのものと同じ追加コンテンツを除いた一覧を返す
  *
- * 読み込みに失敗したコンテンツと同じものも，導入すると保存先の（壊れた）コンテンツを上書きしてしまうため除く
+ * 読み込みに失敗したコンテンツと同じ名前のものは除かない（導入すると，確認の後に読み込めないコンテンツを上書きできる）
  *
  * @param candidates 導入の候補（キャッシュされた追加コンテンツ）
  * @param installed ワールドに導入済みの追加コンテンツ
- * @param failed ワールドの保存先で読み込みに失敗した追加コンテンツ
- * @returns 導入の候補のうち，保存先に無いもの（元の順序を保つ）
+ * @returns 導入の候補のうち，導入済みでないもの（元の順序を保つ）
  */
 export function excludeInstalled<T extends Parameters<typeof fileDataKey>[0]>(
   candidates: T[],
-  installed: Parameters<typeof fileDataKey>[0][],
-  failed: Parameters<typeof fileDataKey>[0][]
+  installed: Parameters<typeof fileDataKey>[0][]
 ): T[] {
-  const keys = new Set([...installed, ...failed].map(fileDataKey));
+  const keys = new Set(installed.map(fileDataKey));
   return candidates.filter((c) => !keys.has(fileDataKey(c)));
 }

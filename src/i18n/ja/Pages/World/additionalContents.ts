@@ -23,4 +23,14 @@ export const jaAdditionalContents = {
     desc: '起動履歴のあるワールドから{type}を削除する操作は，ワールドデータが破損する恐れがあります．\n危険性を理解した上で削除しますか？',
     okbtn: '危険性を理解して削除する',
   },
+  failedDeleteDialog: {
+    title: '読み込めない{type}の削除',
+    desc: '「{name}」をワールドの保存先から削除します．\n削除したファイルは元に戻せません．削除しますか？',
+    okbtn: '削除する',
+  },
+  overwriteDialog: {
+    title: '同名の{type}の上書き',
+    desc: '「{name}」と同じ名前の{type}が，既にこのワールドにあります．\nワールドにあるものを置き換えて導入しますか？',
+    okbtn: '上書きして導入する',
+  },
 };

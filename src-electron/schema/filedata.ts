@@ -49,6 +49,9 @@ export type FailedFileData = {
   error: ErrorMessage;
 };
 
+/** 追加コンテンツのファイル（フォルダ）を特定する情報 */
+export type ContentFile = Pick<FailedFileData, 'name' | 'ext' | 'isFile'>;
+
 export type AllFileData<T extends Record<string, unknown>> =
   WorldFileData<T> | NewFileData<T> | CacheFileData<T>;
 

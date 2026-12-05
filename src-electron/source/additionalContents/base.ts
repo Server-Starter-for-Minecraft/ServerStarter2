@@ -8,6 +8,7 @@ import {
 import {
   AllFileData,
   CacheFileData,
+  ContentFile,
   FailedFileData,
   fileDataKey,
   NewFileData,
@@ -81,18 +82,15 @@ export class ServerAdditionalFiles<T extends Record<string, unknown>> {
     return sourcePath;
   }
 
-  /** キャッシュにインストールする */
-  private async installCache(
-    sourcePath: Path,
-    source: NewFileData<T>
-  ): Promise<Failable<undefined>> {
+  /**
+   * キャッシュにインストールする
+   *
+   * 同名のコンテンツがキャッシュにある場合は上書きする（新しく導入したものを，以降の導入の候補とする）。
+   * 待機せずに行い，失敗した場合はエラーを API で通知する
+   */
+  private installCache(sourcePath: Path, source: NewFileData<T>): void {
     const basename = fileDataKey(source);
     const targetPath = this.cachePath.child(basename);
-    if (await targetPath.exists())
-      return errorMessage.data.path.alreadyExists({
-        type: source.isFile ? 'file' : 'directory',
-        path: targetPath.path,
-      });
     // 待機せずにキャッシュにインストールし，失敗した場合はエラーをAPIで送信
     runDetached(this.installer(sourcePath, targetPath), () =>
       api.send.Error(
@@ -212,6 +210,37 @@ export class ServerAdditionalFiles<T extends Record<string, unknown>> {
     );
   }
 
+  /**
+   * 読み込みに失敗したコンテンツを，ワールドの保存先から削除する
+   *
+   * 読み込めたコンテンツは一覧から外して保存すると削除されるが，読み込みに失敗したコンテンツは
+   * ワールドのデータに含まれず保存では削除されないため，個別に削除する。
+   * 削除する時点で読み込みに失敗しているもののみ削除する（画面に表示した後に直された・置き換えられた
+   * 正常なコンテンツを誤って削除しないため）
+   *
+   * @param cwdPath ワールド（サーバー）のフォルダ
+   * @param file 削除するコンテンツ
+   * @returns 削除できなかった場合（読み込みに失敗したコンテンツとして見つからない場合を含む）はエラー
+   */
+  async removeFailed(
+    cwdPath: Path,
+    file: ContentFile
+  ): Promise<Failable<void>> {
+    const targetPath = cwdPath.child(this.childPath).child(fileDataKey(file));
+    // （読み込みに失敗したかを確かめるだけのため，ワールドの ID は仮のものを渡す）
+    const loaded = await this.load(cwdPath, genUUIDOf(WorldID));
+    const isFailed = loaded.value.failed.some(
+      (f) => fileDataKey(f) === fileDataKey(file)
+    );
+    if (!isFailed) {
+      return errorMessage.data.path.notFound({
+        type: file.isFile ? 'file' : 'directory',
+        path: targetPath.path,
+      });
+    }
+    return targetPath.remove();
+  }
+
   async save(cwdPath: Path, value: AllFileData<T>[]): Promise<WithError<void>> {
     const dirPath = cwdPath.child(this.childPath);
     const errors: ErrorMessage[] = [];
@@ -253,8 +282,7 @@ export class ServerAdditionalFiles<T extends Record<string, unknown>> {
 
       // 新規ファイルだった場合キャッシュにコピー
       if (source.type === 'new') {
-        const cached = await this.installCache(srcPath, source);
-        if (isError(cached)) errors.push(cached);
+        this.installCache(srcPath, source);
       }
 
       if (isError(result)) errors.push(result);

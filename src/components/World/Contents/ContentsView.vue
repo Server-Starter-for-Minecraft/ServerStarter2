@@ -21,7 +21,7 @@ import ViewStyleToggle from 'src/components/util/ViewStyleToggle.vue';
 import { ContentType, useContentActions } from './contentActions';
 import { filterContents } from './contentFilter';
 import { ContentPickOption, getImportActions } from './contentImport';
-import { excludeInstalled } from './contentList';
+import { excludeInstalled, removeContent } from './contentList';
 import ContentListItem from './ContentListItem.vue';
 import ContentsSectionHeader from './ContentsSectionHeader.vue';
 import FailedContentItem from './FailedContentItem.vue';
@@ -37,7 +37,7 @@ const prop = defineProps<Prop>();
 const sysStore = useSystemStore();
 const mainStore = useMainStore();
 const consoleStore = useConsoleStore();
-const { reloadContents, reloading, failed } = useContentActions();
+const { addContent, reloadContents, reloading, failed } = useContentActions();
 const { t } = useI18n();
 
 /** 追加コンテンツの検索ワード */
@@ -123,14 +123,10 @@ watch(() => mainStore.selectedWorldID, reloadContents);
 /**
  * キャッシュされたコンテンツのうち、導入済みのコンテンツを除外した一覧
  *
- * 読み込みに失敗したコンテンツと同じ名前のものも、保存先のコンテンツを上書きしないよう除外する
+ * 読み込みに失敗したコンテンツと同じ名前のものは、導入して上書きできるよう除外しない
  */
 function getNewContents(worldContents?: AllFileData<T>[]) {
-  return excludeInstalled(
-    cachedContents(),
-    worldContents ?? [],
-    failed(prop.contentType)
-  );
+  return excludeInstalled(cachedContents(), worldContents ?? []);
 }
 
 /**
@@ -191,10 +187,14 @@ function addContent2World(content: NewFileData<T>) {
     }
   }
   // ワールドを表示していない場合は導入しない（キャッシュにも追加しない）
-  const contents = worldContents();
-  if (contents === undefined) return;
-  contents.push(content);
-  cachedContents().push(NewFile2CacheFile());
+  if (worldContents() === undefined) return;
+  // 同名のコンテンツがある場合は，確認の後に置き換える（キャッシュも新しいものに置き換わる）
+  addContent(prop.contentType, content, () => {
+    const cached = cachedContents();
+    const cacheFile = NewFile2CacheFile();
+    removeContent(cached, cacheFile);
+    cached.push(cacheFile);
+  });
 }
 
 /**
@@ -339,6 +339,7 @@ async function openCacheFolder() {
           <FailedContentItem
             v-for="item in failedContents"
             :key="fileDataKey(item)"
+            :content-type="contentType"
             :content="item"
           />
         </q-list>
@@ -374,6 +375,7 @@ async function openCacheFolder() {
           <FailedContentItem
             v-for="item in failedContents"
             :key="fileDataKey(item)"
+            :content-type="contentType"
             :content="item"
           />
         </q-list>

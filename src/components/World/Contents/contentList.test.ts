@@ -25,18 +25,18 @@ describe('removeContent', () => {
 });
 
 describe('excludeInstalled', () => {
-  test('導入済みのものと，読み込みに失敗したものと同じ追加コンテンツを候補から除く', () => {
+  test('導入済みのものと同じ追加コンテンツを候補から除く', () => {
     const candidates = [pack('A'), pack('B'), pack('C')];
 
-    const result = excludeInstalled(candidates, [pack('A')], [pack('B')]);
+    const result = excludeInstalled(candidates, [pack('A')]);
 
-    expect(result.map((c) => c.name)).toEqual(['C']);
+    expect(result.map((c) => c.name)).toEqual(['B', 'C']);
   });
 
   test('名前が同じでも拡張子が異なる（フォルダとファイルなど）ものは除かない', () => {
     const candidates = [pack('A', ''), pack('B', '.jar')];
 
-    const result = excludeInstalled(candidates, [pack('A')], [pack('B')]);
+    const result = excludeInstalled(candidates, [pack('A'), pack('B')]);
 
     expect(result).toEqual(candidates);
   });

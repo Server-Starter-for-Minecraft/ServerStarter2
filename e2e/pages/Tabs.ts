@@ -169,10 +169,12 @@ export class ContentsTab {
    */
   installed(name: string) {
     // 他のワールドで使ったコンテンツ（新規追加の候補）には「導入」，追加済みのコンテンツには「削除」のボタンが付く
+    // （読み込みに失敗したコンテンツにも「削除」のボタンが付くため除く）
     return this.page
       .getByRole('listitem')
       .filter({ hasText: name })
-      .filter({ has: this.page.getByRole('button', { name: '削除' }) });
+      .filter({ has: this.page.getByRole('button', { name: '削除' }) })
+      .filter({ hasNotText: '読み込めませんでした' });
   }
 
   /**
@@ -201,6 +203,31 @@ export class ContentsTab {
    */
   async remove(name: string) {
     await this.installed(name).getByRole('button', { name: '削除' }).click();
+  }
+
+  /**
+   * 読み込みに失敗したコンテンツを，確認のダイアログに同意して削除する
+   *
+   * @param name コンテンツの名前
+   */
+  async removeFailed(name: string) {
+    await this.failed(name).getByRole('button', { name: '削除' }).click();
+    const confirm = this.page
+      .getByRole('dialog')
+      .filter({ hasText: '削除する' });
+    await confirm.getByRole('button', { name: '削除する' }).click();
+    await expect(confirm).toBeHidden();
+  }
+
+  /**
+   * 同名のコンテンツの導入で表示される，上書きの確認に同意する
+   */
+  async confirmOverwrite() {
+    const confirm = this.page
+      .getByRole('dialog')
+      .filter({ hasText: '上書きして導入する' });
+    await confirm.getByRole('button', { name: '上書きして導入する' }).click();
+    await expect(confirm).toBeHidden();
   }
 }
 

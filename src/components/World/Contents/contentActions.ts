@@ -1,12 +1,14 @@
 import { ref } from 'vue';
 import { useQuasar } from 'quasar';
-import { checkError } from 'src/error/error';
+import { checkError, showUnexpectedError } from 'src/error/error';
 import { getCacheContents } from 'src/init';
 import { keys } from 'app/src-public/scripts/obj/obj';
+import { runDetached } from 'app/src-public/scripts/promise/runDetached';
 import {
   AllFileData,
   DatapackData,
   FailedFileData,
+  fileDataKey,
   ModData,
   PluginData,
 } from 'app/src-electron/schema/filedata';
@@ -35,7 +37,8 @@ let reloadRequested = false;
 /**
  * 最後に読み込んだワールドの、読み込みに失敗した追加コンテンツ
  *
- * 導入・削除の対象にはならず、保存もしないため、ワールドのデータとは別に持つ
+ * ワールドのデータ（保存で導入・削除を反映する一覧）には含まれないため、別に持つ。
+ * 削除は保存を待たずに直接行い（deleteFailedContent）、同名のコンテンツの導入で上書きできる
  */
 const failedContents = ref<{ world: WorldID; failed: WorldFailedAdditional }>();
 
@@ -57,11 +60,100 @@ export function useContentActions() {
   /**
    * 追加コンテンツを表示中のワールドに導入する
    *
+   * 同じ名前（と拡張子）のコンテンツがワールドにある場合（読み込みに失敗したものを含む）は，
+   * 保存すると置き換わるため，確認のダイアログを表示してから導入する
+   *
    * @param type 追加コンテンツの種類
    * @param content 導入する追加コンテンツ
+   * @param onAdded 導入した後に行う処理（キャッシュの一覧への登録など）
    */
-  function addContent(type: ContentType, content: AllFileData<Content>) {
-    installed(type)?.push(content);
+  function addContent(
+    type: ContentType,
+    content: AllFileData<Content>,
+    onAdded?: () => void
+  ) {
+    const list = installed(type);
+    if (list === undefined) return;
+    const key = fileDataKey(content);
+    const sameInstalled = list.find((c) => fileDataKey(c) === key);
+    const sameFailed = failed(type).find((c) => fileDataKey(c) === key);
+
+    function __add() {
+      // 同名のものは一覧から外し，新しいものに置き換える（保存で保存先のファイルが上書きされる）
+      if (sameInstalled !== undefined) removeContent(list ?? [], sameInstalled);
+      if (sameFailed !== undefined) removeFailedFromView(type, sameFailed);
+      list?.push(content);
+      onAdded?.();
+    }
+
+    const same = sameInstalled ?? sameFailed;
+    if (same === undefined) {
+      __add();
+      return;
+    }
+    $q.dialog({
+      component: DangerDialog,
+      componentProps: {
+        dialogTitle: $T('additionalContents.overwriteDialog.title', { type }),
+        dialogDesc: $T('additionalContents.overwriteDialog.desc', {
+          type,
+          name: same.name,
+        }),
+        okBtnTxt: $T('additionalContents.overwriteDialog.okbtn'),
+      } satisfies dangerDialogProp,
+    }).onOk(() => __add());
+  }
+
+  /**
+   * 読み込みに失敗した追加コンテンツを，表示中のワールドの保存先から削除する
+   *
+   * 読み込みに失敗したコンテンツはワールドのデータに含まれず保存では削除されないため，
+   * 確認のダイアログを表示した後，保存を待たずに削除する
+   *
+   * @param type 追加コンテンツの種類
+   * @param content 削除する追加コンテンツ
+   */
+  function deleteFailedContent(type: ContentType, content: FailedFileData) {
+    const world = mainStore.world;
+    if (world === undefined) return;
+    $q.dialog({
+      component: DangerDialog,
+      componentProps: {
+        dialogTitle: $T('additionalContents.failedDeleteDialog.title', {
+          type,
+        }),
+        dialogDesc: $T('additionalContents.failedDeleteDialog.desc', {
+          type,
+          name: content.name,
+        }),
+        okBtnTxt: $T('additionalContents.failedDeleteDialog.okbtn'),
+      } satisfies dangerDialogProp,
+    }).onOk(() => runDetached(__delete(), showUnexpectedError));
+
+    async function __delete() {
+      if (world === undefined) return;
+      const res = await window.API.invokeDeleteFailedWorldContent(
+        world.id,
+        `${type}s`,
+        { name: content.name, ext: content.ext, isFile: content.isFile }
+      );
+      checkError(
+        res,
+        () => removeFailedFromView(type, content),
+        (e) => tError(e)
+      );
+    }
+  }
+
+  /**
+   * 読み込みに失敗した追加コンテンツを，画面の一覧から外す
+   *
+   * @param type 追加コンテンツの種類
+   * @param content 外す追加コンテンツ
+   */
+  function removeFailedFromView(type: ContentType, content: FailedFileData) {
+    const list = failedContents.value?.failed[`${type}s`];
+    if (list !== undefined) removeContent(list, content);
   }
 
   /**
@@ -171,5 +263,12 @@ export function useContentActions() {
     return loaded.failed[`${type}s`];
   }
 
-  return { addContent, deleteContent, reloadContents, reloading, failed };
+  return {
+    addContent,
+    deleteContent,
+    deleteFailedContent,
+    reloadContents,
+    reloading,
+    failed,
+  };
 }

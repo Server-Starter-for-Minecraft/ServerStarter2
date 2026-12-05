@@ -1,5 +1,10 @@
 import { WithError } from 'app/src-electron/schema/error';
-import { WorldContents, WorldID } from 'app/src-electron/schema/world';
+import { ContentFile } from 'app/src-electron/schema/filedata';
+import {
+  WorldAdditional,
+  WorldContents,
+  WorldID,
+} from 'app/src-electron/schema/world';
 import { isError } from 'app/src-electron/util/error/error';
 import { Failable } from 'app/src-electron/util/error/failable';
 import { withError } from 'app/src-electron/util/error/witherror';
@@ -20,4 +25,23 @@ export async function getWorldContents(
   const handler = WorldHandler.get(world);
   if (isError(handler)) return withError(handler);
   return handler.loadContents();
+}
+
+/**
+ * ワールドの保存先で読み込みに失敗した追加コンテンツを削除する
+ *
+ * 読み込みに失敗したコンテンツはワールドのデータに含まれず，ワールドの保存では削除されないため，個別に削除する
+ *
+ * @param world 対象のワールド
+ * @param type コンテンツの種類
+ * @param file 削除するコンテンツ
+ */
+export async function deleteFailedWorldContent(
+  world: WorldID,
+  type: keyof WorldAdditional,
+  file: ContentFile
+): Promise<Failable<void>> {
+  const handler = WorldHandler.get(world);
+  if (isError(handler)) return handler;
+  return handler.removeFailedContent(type, file);
 }
