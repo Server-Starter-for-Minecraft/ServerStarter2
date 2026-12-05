@@ -34,7 +34,7 @@ describe('ワールドのデータパックの読み込み', () => {
     const loaded = await datapackFiles.load(workPath, 'world-id' as WorldID);
 
     const isFile = Object.fromEntries(
-      loaded.value.map((d) => [d.name, d.isFile])
+      loaded.value.contents.map((d) => [d.name, d.isFile])
     );
     expect(isFile).toEqual({ ZipPack: true, FolderPack: false });
   });
@@ -60,7 +60,7 @@ describe('ワールドのデータパックの保存', () => {
 
   test('同じ名前のフォルダとファイルのうち、一覧から除いた方のみを削除する', async () => {
     const loaded = await datapackFiles.load(savePath, 'world-id' as WorldID);
-    const kept = loaded.value.filter((d) => !d.isFile);
+    const kept = loaded.value.contents.filter((d) => !d.isFile);
 
     // 保存先にあるデータパックのみを渡すため、新たに導入するものはない
     // （テストではワールドを登録していないため導入元の取得はエラーとなるが、削除の結果には影響しないため検証しない）

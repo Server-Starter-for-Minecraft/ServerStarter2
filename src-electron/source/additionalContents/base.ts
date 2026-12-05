@@ -8,6 +8,8 @@ import {
 import {
   AllFileData,
   CacheFileData,
+  ContentFile,
+  FailedFileData,
   fileDataKey,
   NewFileData,
   WorldFileData,
@@ -17,10 +19,19 @@ import { zip } from 'app/src-electron/util/binary/archive/zip';
 import { Path } from 'app/src-electron/util/binary/path';
 import { errorMessage } from 'app/src-electron/util/error/construct';
 import { isError, isValid } from 'app/src-electron/util/error/error';
+import { ignoreError } from 'app/src-electron/util/error/ignore';
 import { withError } from 'app/src-electron/util/error/witherror';
 import { asyncForEach, asyncMap } from 'app/src-electron/util/obj/objmap';
 import { genUUIDOf } from 'app/src-electron/util/random/uuid';
 import { getWorldHandler } from '../world/registry';
+
+/** ワールドの保存先から読み込んだ追加コンテンツ */
+export type LoadedFiles<T extends Record<string, unknown>> = {
+  /** 読み込めたコンテンツ */
+  contents: WorldFileData<T>[];
+  /** 読み込みに失敗したコンテンツ */
+  failed: FailedFileData[];
+};
 
 export class ServerAdditionalFiles<T extends Record<string, unknown>> {
   constructor(
@@ -72,18 +83,15 @@ export class ServerAdditionalFiles<T extends Record<string, unknown>> {
     return sourcePath;
   }
 
-  /** キャッシュにインストールする */
-  private async installCache(
-    sourcePath: Path,
-    source: NewFileData<T>
-  ): Promise<Failable<undefined>> {
+  /**
+   * キャッシュにインストールする
+   *
+   * 同名のコンテンツがキャッシュにある場合は上書きする（新しく導入したものを，以降の導入の候補とする）。
+   * 待機せずに行い，失敗した場合はエラーを API で通知する
+   */
+  private installCache(sourcePath: Path, source: NewFileData<T>): void {
     const basename = fileDataKey(source);
     const targetPath = this.cachePath.child(basename);
-    if (await targetPath.exists())
-      return errorMessage.data.path.alreadyExists({
-        type: source.isFile ? 'file' : 'directory',
-        path: targetPath.path,
-      });
     // 待機せずにキャッシュにインストールし，失敗した場合はエラーをAPIで送信
     runDetached(this.installer(sourcePath, targetPath), () =>
       api.send.Error(
@@ -172,37 +180,75 @@ export class ServerAdditionalFiles<T extends Record<string, unknown>> {
    *
    * @param cwdPath ワールド（サーバー）のフォルダ
    * @param id 読み込んだコンテンツに付けるワールドの ID
-   * @returns 読み込めたコンテンツの一覧と，読み込めなかったコンテンツのエラー
+   * @returns 読み込めたコンテンツと読み込みに失敗したコンテンツの一覧（エラーには，読み込みに失敗したコンテンツのエラーも含む）
    */
-  async load(
-    cwdPath: Path,
-    id: WorldID
-  ): Promise<WithError<WorldFileData<T>[]>> {
+  async load(cwdPath: Path, id: WorldID): Promise<WithError<LoadedFiles<T>>> {
+    const empty: LoadedFiles<T> = { contents: [], failed: [] };
     const dirPath = cwdPath.child(this.childPath);
     if (!(await dirPath.exists())) {
       const made = await dirPath.mkdir();
-      if (isError(made)) return withError([], [made]);
+      if (isError(made)) return withError(empty, [made]);
     }
     const paths = await dirPath.iter();
-    if (isError(paths)) return withError([], [paths]);
+    if (isError(paths)) return withError(empty, [paths]);
 
     const loaded = await asyncMap(paths, async (x) => this.loader(x, false));
     const isFiles = await this.isFiles(paths);
 
-    const array = zip(zip(paths, isFiles), loaded)
-      .filter(
-        (x): x is [[Path, boolean], T] => x[1] !== undefined && isValid(x[1])
-      )
-      .map<WorldFileData<T>>(([[p, isFile], v]) => ({
-        ...v,
-        type: 'world',
-        id: id,
-        isFile,
-        name: p.stemname(),
-        ext: p.extname(),
-      }));
+    const contents: WorldFileData<T>[] = [];
+    const failed: FailedFileData[] = [];
+    zip(zip(paths, isFiles), loaded).forEach(([[p, isFile], v]) => {
+      const file = { isFile, name: p.stemname(), ext: p.extname() };
+      // 追加コンテンツとして扱わないファイル（undefined）は一覧に含めない
+      if (v === undefined) return;
+      if (isError(v)) failed.push({ ...file, error: v });
+      else contents.push({ ...v, ...file, type: 'world', id });
+    });
 
-    return withError(array, loaded.filter(isError));
+    return withError(
+      { contents, failed },
+      failed.map((f) => f.error)
+    );
+  }
+
+  /**
+   * 読み込みに失敗したコンテンツを，ワールドの保存先から削除する
+   *
+   * 読み込めたコンテンツは一覧から外して保存すると削除されるが，読み込みに失敗したコンテンツは
+   * ワールドのデータに含まれず保存では削除されないため，個別に削除する。
+   * 削除する時点で読み込みに失敗しているもののみ削除する（画面に表示した後に直された・置き換えられた
+   * 正常なコンテンツを誤って削除しないため）
+   *
+   * @param cwdPath ワールド（サーバー）のフォルダ
+   * @param file 削除するコンテンツ
+   * @returns 削除できなかった場合（読み込みに失敗したコンテンツとして見つからない場合を含む）はエラー
+   */
+  async removeFailed(
+    cwdPath: Path,
+    file: ContentFile
+  ): Promise<Failable<void>> {
+    const dirPath = cwdPath.child(this.childPath);
+    const targetPath = dirPath.child(fileDataKey(file));
+    const notFound = errorMessage.data.path.notFound({
+      type: file.isFile ? 'file' : 'directory',
+      path: targetPath.path,
+    });
+
+    // 保存先の直下にあるもののみを対象にする（名前にディレクトリの外を指すものが渡されても削除しないため）
+    if (!(await dirPath.exists())) return notFound;
+    const paths = await dirPath.iter();
+    if (isError(paths)) return paths;
+    if (!paths.some((p) => p.path === targetPath.path)) return notFound;
+
+    // 対象の1件のみを読み込み，読み込みに失敗したかを確かめる
+    // （追加コンテンツとして扱わないもの（undefined）と正常に読み込めたものは削除しない）
+    const loaded = await this.loader(targetPath, false);
+    if (!isError(loaded)) return notFound;
+    ignoreError(
+      loaded,
+      '読み込みに失敗したことを確かめたため，そのコンテンツを削除する'
+    );
+    return targetPath.remove();
   }
 
   async save(cwdPath: Path, value: AllFileData<T>[]): Promise<WithError<void>> {
@@ -246,8 +292,7 @@ export class ServerAdditionalFiles<T extends Record<string, unknown>> {
 
       // 新規ファイルだった場合キャッシュにコピー
       if (source.type === 'new') {
-        const cached = await this.installCache(srcPath, source);
-        if (isError(cached)) errors.push(cached);
+        this.installCache(srcPath, source);
       }
 
       if (isError(result)) errors.push(result);
@@ -259,9 +304,10 @@ export class ServerAdditionalFiles<T extends Record<string, unknown>> {
 
     // 削除すべきファイル一覧
     const keepKeys = new Set(value.map(fileDataKey));
-    const deletFiles = loaded.value
-      .filter((x): x is WorldFileData<T> => x !== undefined && isValid(x))
-      .filter((file) => !keepKeys.has(fileDataKey(file)));
+    // （読み込みに失敗したコンテンツは，画面の一覧に無くても削除しない）
+    const deletFiles = loaded.value.contents.filter(
+      (file) => !keepKeys.has(fileDataKey(file))
+    );
 
     // 非同期で削除
     const deleteErrs = await asyncMap(deletFiles, async (x) =>
