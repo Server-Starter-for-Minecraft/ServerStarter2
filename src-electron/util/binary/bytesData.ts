@@ -49,7 +49,15 @@ export class BytesData {
     const res = await fetchURL(url, { headers });
     if (isError(res)) {
       logger.error(res);
-      return res;
+      // どの URL への通信が失敗したかを，エラーの内容から分かるようにする
+      // （fetchURL は例外を system.runtime に変換するが，型からは保証されないため，それ以外のエラーはキーを残す）
+      return errorMessage.data.url.requestFailed({
+        url,
+        message:
+          res.key === 'system.runtime'
+            ? `${res.arg.type}: ${res.arg.message}`
+            : res.key,
+      });
     }
     if (res.status !== 200) {
       logger.error({ status: res.status, statusText: res.statusText });
@@ -82,8 +90,10 @@ export class BytesData {
       return result;
     }
 
-    const msg = `hash value missmatch expected: ${hash} calculated: ${calcHash}`;
-    logger.error(msg);
+    logger.error('hash value mismatch', {
+      expected: hash.value,
+      calculated: calcHash,
+    });
     return errorMessage.data.hashNotMatch({
       hashtype: hash.type,
       type: 'url',
@@ -407,9 +417,7 @@ if (import.meta.vitest) {
         'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAYAAADED76LAAAACXBIWXMAAAsTAAALEwEAmpwYAAAARElEQVR4nGNI9rT5jw3vZRAG0wz4JFEUfNgwAYxBkiAaRQG6JAyDFcAkkCVjwv////XrF5iNUwEIgBWgG4uOwSbgUwAA9rumUIV0HXQAAAAASUVORK5CYII=';
       const data4 = await BytesData.fromBase64URI(base64uri);
       assertOk(data4);
-      expect(
-        isError(await data4.write(workPath.child('sample.png').path))
-      ).toBe(false);
+      assertOk(await data4.write(workPath.child('sample.png').path));
       await expect(data4.encodeURI('image/png')).resolves.toBe(base64uri);
 
       // URL
@@ -479,7 +487,7 @@ if (import.meta.vitest) {
         type: 'sha1',
         value: sha1,
       });
-      expect(isError(bytes)).toBe(false);
+      assertOk(bytes);
 
       // ハッシュ値が一致しない場合はエラー
       const mismatch = await BytesData.fromURL(server.url('/text'), {
@@ -487,6 +495,25 @@ if (import.meta.vitest) {
         value: '0000000000000000000000000000000000000000',
       });
       expect(isError(mismatch)).toBe(true);
+    });
+
+    test('通信そのものに失敗した場合は，URL と失敗の原因をエラーに含める', async () => {
+      // 使われていないポート（一度開いて閉じる）へ接続し，接続を拒否させる
+      const { createServer } = await import('node:net');
+      const probe = createServer();
+      await new Promise<void>((resolve) => probe.listen(0, resolve));
+      const address = probe.address();
+      const port = typeof address === 'object' && address ? address.port : 0;
+      await new Promise((resolve) => probe.close(resolve));
+      const url = `http://127.0.0.1:${port}/closed`;
+
+      const res = await BytesData.fromURL(url);
+      // 失敗の理由（接続の拒否）が，fetch の例外の原因（cause）から取り出されている（#352）
+      expect(res).toMatchObject({
+        key: 'data.url.requestFailed',
+        arg: { url },
+      });
+      expect(JSON.stringify(res)).toContain('ECONNREFUSED');
     });
   });
 }

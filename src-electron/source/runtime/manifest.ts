@@ -424,7 +424,7 @@ if (import.meta.vitest) {
       const res = await _extractFilesFromManifest(dirPath, {
         files: testCase.manifest,
       });
-      expect(isError(res)).toBe(false);
+      assertOk(res);
 
       for (const file of testCase.files ?? []) {
         expect(await dirPath.child(file.path).readText()).toBe(file.value);

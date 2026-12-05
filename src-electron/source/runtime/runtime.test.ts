@@ -4,7 +4,6 @@ import { JavaMajorVersion, Runtime } from 'app/src-electron/schema/runtime';
 import { BytesData } from 'app/src-electron/util/binary/bytesData';
 import { Path } from 'app/src-electron/util/binary/path';
 import { errorMessage } from 'app/src-electron/util/error/construct';
-import { isError } from 'app/src-electron/util/error/error';
 import { sleep } from 'app/src-electron/util/promise/sleep';
 import { minecraftRuntimeManifestUrl } from './minecraft';
 import { RuntimeContainer } from './runtime';
@@ -106,7 +105,7 @@ async function serveRuntime() {
 async function createContainer() {
   const cachePath = workPath.child('cache');
   const emptied = await cachePath.emptyDir();
-  expect(isError(emptied)).toBe(false);
+  assertOk(emptied);
   // universal（メジャーバージョン指定）は，配布している唯一のランタイムに対応させる
   return new RuntimeContainer(cachePath, async () => RUNTIME);
 }

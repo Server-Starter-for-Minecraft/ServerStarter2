@@ -1,3 +1,4 @@
+import { assertOk } from 'app/test/util/assert';
 import { beforeEach, describe, expect, test } from 'vitest';
 import { ForgeVersion, NeoForgeVersion } from 'app/src-electron/schema/version';
 import { Path } from 'app/src-electron/util/binary/path';
@@ -64,7 +65,7 @@ describe('installer.jarが書き出したファイルの整理', () => {
       await writeFiles(workPath, shimInstallerOutputs(mcVer, forgeVer));
 
       const res = await renameFilesFromInstaller(workPath, version);
-      expect(isError(res)).toBe(false);
+      assertOk(res);
 
       const launchArgs = await resolveLaunchArgs(workPath, version);
       expect(await findLaunchJar(workPath, launchArgs).exists()).toBe(true);
@@ -97,7 +98,7 @@ describe('installer.jarが書き出したファイルの整理', () => {
       await writeFiles(workPath, scriptInstallerOutputs(argsDir, MODULE_ARGS));
 
       const res = await renameFilesFromInstaller(workPath, version);
-      expect(isError(res)).toBe(false);
+      assertOk(res);
 
       const launchArgs = await resolveLaunchArgs(workPath, version);
       const expectedArgs = MODULE_ARGS.split(/\s+/).filter((s) => s !== '');

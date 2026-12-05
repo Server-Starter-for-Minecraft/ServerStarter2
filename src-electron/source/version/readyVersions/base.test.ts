@@ -3,7 +3,6 @@ import { describe, expect, test } from 'vitest';
 import { Failable } from 'app/src-electron/schema/error';
 import { VanillaVersion } from 'app/src-electron/schema/version';
 import { Path } from 'app/src-electron/util/binary/path';
-import { isError } from 'app/src-electron/util/error/error';
 import { sleep } from 'app/src-electron/util/promise/sleep';
 import { JsonSourceHandler } from 'app/src-electron/util/wrapper/jsonFile';
 import { getJarPath, ReadyVersion } from './base';
@@ -88,7 +87,7 @@ describe('ReadyVersion', async () => {
     );
 
     // どちらの準備も成功し，それぞれにJarが設置されるはず
-    for (const res of results) expect(isError(res)).toBe(false);
+    for (const res of results) assertOk(res);
     for (const serverPath of serverPaths) {
       expect(await getJarPath(serverPath).exists()).toBe(true);
     }

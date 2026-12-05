@@ -1,3 +1,4 @@
+import { assertOk } from 'app/test/util/assert';
 import { describe, expect, test } from 'vitest';
 import { DonationResourceV1 } from 'app/src-electron/schema/outerResource/donation';
 import { BytesData } from 'app/src-electron/util/binary/bytesData';
@@ -40,7 +41,8 @@ describe('外部リソースの配布元', { tags: ['network'] }, () => {
     for (const { icon } of services) {
       if (icon === undefined || icon.startsWith('data:')) continue;
       const url = new URL(icon, `${OUTER_RESOURCE_BASE_URL}/${path}`).href;
-      expect(isError(await BytesData.fromURL(url)), icon).toBe(false);
+      // 失敗した場合は，取得できなかった URL を含むエラーが表示される
+      assertOk(await BytesData.fromURL(url));
     }
   });
 

@@ -71,6 +71,33 @@ const RESTRICTED_SYNTAX = [
       "BinaryExpression[operator=/^[!=]==?$/][right.value='error'][left.property.name='type']",
     message: 'エラーの判定は isError / isValid を使ってください',
   },
+  // 成功の確認を `expect(isError(x)).toBe(false)` のように真偽値で書くと，失敗したときに返ってきたエラーの内容が
+  // テストの出力に残らず，原因（HTTP ステータス・時間切れ・ハッシュの不一致など）を区別できない（#352）
+  {
+    selector:
+      "CallExpression[callee.property.name=/^(toBe|toEqual|toStrictEqual)$/][callee.object.callee.name='expect'][callee.object.arguments.0.callee.name='isError'][arguments.0.value=false]",
+    message:
+      '成功の確認は assertOk を使ってください（失敗したときにエラーの内容が表示されます）',
+  },
+  {
+    selector:
+      "CallExpression[callee.property.name=/^(toBe|toEqual|toStrictEqual)$/][callee.object.callee.name='expect'][callee.object.arguments.0.callee.name='isValid'][arguments.0.value=true]",
+    message:
+      '成功の確認は assertOk を使ってください（失敗したときにエラーの内容が表示されます）',
+  },
+  // 引数を取らない真偽の判定（`toBeFalsy()` / `toBeTruthy()`）も同様
+  {
+    selector:
+      "CallExpression[callee.property.name='toBeFalsy'][callee.object.callee.name='expect'][callee.object.arguments.0.callee.name='isError']",
+    message:
+      '成功の確認は assertOk を使ってください（失敗したときにエラーの内容が表示されます）',
+  },
+  {
+    selector:
+      "CallExpression[callee.property.name='toBeTruthy'][callee.object.callee.name='expect'][callee.object.arguments.0.callee.name='isValid']",
+    message:
+      '成功の確認は assertOk を使ってください（失敗したときにエラーの内容が表示されます）',
+  },
   // テストで内部の呼び出し順序・呼び出しの記録を検証すると，実装の内部構造に依存したテストになる
   {
     selector:
