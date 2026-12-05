@@ -29,7 +29,7 @@ import { AllVersion, VersionType } from '../schema/version';
 import {
   World,
   WorldAbbr,
-  WorldAdditional,
+  WorldContents,
   WorldEdited,
   WorldID,
 } from '../schema/world';
@@ -221,7 +221,7 @@ export interface API extends IAPI {
     /** ワールドの保存先にある追加コンテンツの一覧を取得する（リモートとの同期や設定の保存は行わない） */
     GetWorldContents: (
       world: WorldID
-    ) => Promise<WithError<Failable<WorldAdditional>>>;
+    ) => Promise<WithError<Failable<WorldContents>>>;
 
     /** キャッシュされたデータを取得する */
     GetCacheContents: ((

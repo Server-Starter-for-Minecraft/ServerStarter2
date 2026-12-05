@@ -1,8 +1,8 @@
 import { ErrorMessage, WithError } from 'app/src-electron/schema/error';
 import { AllFileData } from 'app/src-electron/schema/filedata';
 import {
-  WorldAdditional,
   WorldAdditionalEdited,
+  WorldContents,
   WorldID,
 } from 'app/src-electron/schema/world';
 import { Path } from 'app/src-electron/util/binary/path';
@@ -14,7 +14,7 @@ import { modFiles } from './mod/mod';
 import { pluginFiles } from './plugin/plugin';
 
 export const serverAllAdditionalFiles = {
-  async load(cwdPath: Path, id: WorldID): Promise<WithError<WorldAdditional>> {
+  async load(cwdPath: Path, id: WorldID): Promise<WithError<WorldContents>> {
     const [_datapacks, _plugins, _mods] = await Promise.all([
       datapackFiles.load(cwdPath, id),
       pluginFiles.load(cwdPath, id),
@@ -22,13 +22,21 @@ export const serverAllAdditionalFiles = {
     ]);
     const errors = _datapacks.errors.concat(_plugins.errors, _mods.errors);
 
-    const datapacks = _datapacks.value;
-
-    const plugins = _plugins.value;
-
-    const mods = _mods.value;
-
-    return withError({ datapacks, plugins, mods }, errors);
+    return withError(
+      {
+        additional: {
+          datapacks: _datapacks.value.contents,
+          plugins: _plugins.value.contents,
+          mods: _mods.value.contents,
+        },
+        failed: {
+          datapacks: _datapacks.value.failed,
+          plugins: _plugins.value.failed,
+          mods: _mods.value.failed,
+        },
+      },
+      errors
+    );
   },
 
   async save(
