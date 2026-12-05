@@ -18,9 +18,13 @@ test('初回起動で利用規約に同意すると一覧画面に進み，再�
   await expect(firstLaunch.ownerDialog).toBeVisible();
   await firstLaunch.skipOwner();
   await first.layout.waitForReady();
+  // ワールドが 1 つも無い状態で起動すると，新規ワールドが 1 つ作られる（#342）
+  await expect(first.layout.worldItems).toHaveCount(1);
 
   const second = await launchApp({ completeFirstLaunch: false });
   await second.layout.waitForReady();
+  // ワールドがある状態で起動しても，新規ワールドは作られない
+  await expect(second.layout.worldItems).toHaveCount(1);
   await expect(new FirstLaunch(second.page).welcomeDialog).toBeHidden();
 });
 

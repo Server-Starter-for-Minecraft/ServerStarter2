@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import { useRouter } from 'vue-router';
-import { getCssVar } from 'quasar';
 import { showUnexpectedError } from 'src/error/error';
 import { runDetached } from 'app/src-public/scripts/promise/runDetached';
 import { Version } from 'app/src-electron/schema/version';
@@ -13,6 +12,7 @@ import { useSystemStore } from 'src/stores/SystemStore';
 import { useWorldRequestStore } from 'src/stores/WorldRequestStore';
 import { WorldItem } from 'src/stores/WorldStore';
 import { waitingRequestLabel } from 'src/components/Progress/worldRequestPrompt';
+import { useThemeColors } from 'src/components/util/themeColors';
 import SsTooltip from 'src/components/util/base/ssTooltip.vue';
 
 interface Props {
@@ -31,6 +31,9 @@ const pendingRequest = computed(() =>
 );
 
 const router = useRouter();
+
+/** 表示中のテーマの色（テーマや色覚サポートを切り替えたときに描き直す） */
+const themeColors = useThemeColors();
 
 /**
  * ワールド一覧に表示するバージョン名
@@ -124,7 +127,7 @@ ${waitingRequestLabel(pendingRequest.value)}`;
       'border-left':
         mainStore.selectedWorldID === world_item.world.id &&
         $route.path.slice(0, 7) !== '/system'
-          ? `.3rem solid ${getCssVar('primary')}`
+          ? `.3rem solid ${themeColors.primary}`
           : '.3rem solid transparent',
       'max-width': `${sysStore.systemSettings.user.drawerWidth}px`,
     }"
@@ -182,7 +185,10 @@ ${waitingRequestLabel(pendingRequest.value)}`;
           <q-badge
             outline
             rounded
-            style="background-color: #262626; aspect-ratio: 1"
+            :style="{
+              'background-color': themeColors.runningBadgeBackground,
+              'aspect-ratio': 1,
+            }"
           >
             <!-- EULAへの同意待ちなどの場合は、アイコンに印を表示して回答が必要なことを示す -->
             <q-icon
@@ -202,7 +208,7 @@ ${waitingRequestLabel(pendingRequest.value)}`;
               v-else
               :name="
                 assets.svg.systemLogo_filled(
-                  getCssVar('primary')?.replace('#', '%23')
+                  themeColors.primary.replace('#', '%23')
                 )
               "
               size="1rem"

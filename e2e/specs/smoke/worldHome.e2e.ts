@@ -61,11 +61,13 @@ test('配布ワールドのフォルダを選ぶと，そのバージョンの�
     versionName: '1.20.1',
   });
 
+  // 起動時に作られたワールドなど，テストの前からあるワールドの数
+  const before = await session.layout.worldItems.count();
   await session.layout.addWorld('既存のワールドを導入');
   await reserveOpenDialog(session.app, [map]);
   await session.layout.importWorldFromFolder();
 
-  await expect(session.layout.worldItems).toHaveCount(1);
+  await expect(session.layout.worldItems).toHaveCount(before + 1);
   // 最後に遊ばれたバージョンのサーバーになる
   await expect(new WorldPage(session.page).versionSelect).toHaveValue(
     /^1\.20\.1/
