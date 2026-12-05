@@ -526,5 +526,28 @@ if (import.meta.vitest) {
       });
       expect(JSON.stringify(res)).toContain('ECONNREFUSED');
     });
+
+    test('応答の本文の受信の途中で通信が切れた場合も，URL をエラーに含める', async () => {
+      // 応答の先頭（HTTP 200）を返した後，本文の途中で接続を切るサーバー
+      const { createServer } = await import('node:http');
+      const server = createServer((_req, res) => {
+        res.writeHead(200, { 'Content-Length': '100' });
+        res.write('partial', () => res.socket?.destroy());
+      });
+      await new Promise<void>((resolve) =>
+        server.listen(0, '127.0.0.1', resolve)
+      );
+      const address = server.address();
+      const port = typeof address === 'object' && address ? address.port : 0;
+      const url = `http://127.0.0.1:${port}/partial`;
+
+      const res = await BytesData.fromURL(url);
+      await new Promise((resolve) => server.close(resolve));
+
+      expect(res).toMatchObject({
+        key: 'data.url.requestFailed',
+        arg: { url },
+      });
+    });
   });
 }

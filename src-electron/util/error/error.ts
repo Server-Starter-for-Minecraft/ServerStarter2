@@ -34,18 +34,19 @@ export function fromRuntimeError(error: unknown) {
 /**
  * 例外として投げられた値を文字列にする
  *
- * `Object.create(null)` のように `toString` を持たない値は `String()` で文字列にすると例外を投げ，
- * 例外の変換自体が失敗するため，その場合は値の種類（`[object Object]` など）で表す
+ * オブジェクトを `String()` で文字列にすると，`toString` を持たない（`Object.create(null)`）・
+ * `toString` が文字列以外を返すなどの場合に例外を投げ，例外の変換自体が失敗する。
+ * そのため，オブジェクトは利用者の定義に依存しない値の種類（`[object Object]` など）で表す
  *
  * @param value 文字列にする値
  * @returns 値の文字列表現
  */
 function toText(value: unknown): string {
-  const hasToString =
-    (typeof value !== 'object' && typeof value !== 'function') ||
-    value === null ||
-    ('toString' in value && typeof value.toString === 'function');
-  return hasToString ? String(value) : Object.prototype.toString.call(value);
+  if (typeof value === 'object' && value !== null) {
+    return Object.prototype.toString.call(value);
+  }
+  if (typeof value === 'function') return Object.prototype.toString.call(value);
+  return String(value);
 }
 
 /**
@@ -124,6 +125,14 @@ if (import.meta.vitest) {
       const error = new Error('outer', { cause: Object.create(null) });
       expect(messageOf(error)).toBe('outer (cause: [object Object])');
       expect(messageOf(Object.create(null))).toBe('[object Object]');
+      // toString が文字列に変換できない値を返す場合も，String() は例外を投げる
+      const unconvertible = { toString: () => ({}), valueOf: () => ({}) };
+      expect(messageOf(new Error('outer', { cause: unconvertible }))).toBe(
+        'outer (cause: [object Object])'
+      );
+      expect(messageOf(new AggregateError([unconvertible], 'aggregate'))).toBe(
+        'aggregate (errors: [object Object])'
+      );
     });
 
     test('原因が循環していても止まる', () => {
