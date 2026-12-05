@@ -19,6 +19,7 @@ import { zip } from 'app/src-electron/util/binary/archive/zip';
 import { Path } from 'app/src-electron/util/binary/path';
 import { errorMessage } from 'app/src-electron/util/error/construct';
 import { isError, isValid } from 'app/src-electron/util/error/error';
+import { ignoreError } from 'app/src-electron/util/error/ignore';
 import { withError } from 'app/src-electron/util/error/witherror';
 import { asyncForEach, asyncMap } from 'app/src-electron/util/obj/objmap';
 import { genUUIDOf } from 'app/src-electron/util/random/uuid';
@@ -226,18 +227,27 @@ export class ServerAdditionalFiles<T extends Record<string, unknown>> {
     cwdPath: Path,
     file: ContentFile
   ): Promise<Failable<void>> {
-    const targetPath = cwdPath.child(this.childPath).child(fileDataKey(file));
-    // （読み込みに失敗したかを確かめるだけのため，ワールドの ID は仮のものを渡す）
-    const loaded = await this.load(cwdPath, genUUIDOf(WorldID));
-    const isFailed = loaded.value.failed.some(
-      (f) => fileDataKey(f) === fileDataKey(file)
+    const dirPath = cwdPath.child(this.childPath);
+    const targetPath = dirPath.child(fileDataKey(file));
+    const notFound = errorMessage.data.path.notFound({
+      type: file.isFile ? 'file' : 'directory',
+      path: targetPath.path,
+    });
+
+    // 保存先の直下にあるもののみを対象にする（名前にディレクトリの外を指すものが渡されても削除しないため）
+    if (!(await dirPath.exists())) return notFound;
+    const paths = await dirPath.iter();
+    if (isError(paths)) return paths;
+    if (!paths.some((p) => p.path === targetPath.path)) return notFound;
+
+    // 対象の1件のみを読み込み，読み込みに失敗したかを確かめる
+    // （追加コンテンツとして扱わないもの（undefined）と正常に読み込めたものは削除しない）
+    const loaded = await this.loader(targetPath, false);
+    if (!isError(loaded)) return notFound;
+    ignoreError(
+      loaded,
+      '読み込みに失敗したことを確かめたため，そのコンテンツを削除する'
     );
-    if (!isFailed) {
-      return errorMessage.data.path.notFound({
-        type: file.isFile ? 'file' : 'directory',
-        path: targetPath.path,
-      });
-    }
     return targetPath.remove();
   }
 

@@ -18,6 +18,13 @@ import { datapackFiles } from './datapack/datapack';
 import { modFiles } from './mod/mod';
 import { pluginFiles } from './plugin/plugin';
 
+/** コンテンツの種類ごとの処理 */
+const FILES_OF_TYPE = {
+  datapacks: datapackFiles,
+  plugins: pluginFiles,
+  mods: modFiles,
+} as const satisfies Record<keyof WorldAdditional, unknown>;
+
 export const serverAllAdditionalFiles = {
   async load(cwdPath: Path, id: WorldID): Promise<WithError<WorldContents>> {
     const [_datapacks, _plugins, _mods] = await Promise.all([
@@ -56,12 +63,7 @@ export const serverAllAdditionalFiles = {
     type: keyof WorldAdditional,
     file: ContentFile
   ): Promise<Failable<void>> {
-    const files = {
-      datapacks: datapackFiles,
-      plugins: pluginFiles,
-      mods: modFiles,
-    }[type];
-    return files.removeFailed(cwdPath, file);
+    return FILES_OF_TYPE[type].removeFailed(cwdPath, file);
   },
 
   async save(

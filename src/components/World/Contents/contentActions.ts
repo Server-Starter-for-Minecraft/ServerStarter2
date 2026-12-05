@@ -1,14 +1,14 @@
 import { ref } from 'vue';
 import { useQuasar } from 'quasar';
-import { checkError, showUnexpectedError } from 'src/error/error';
+import { checkError, ignoreError, showUnexpectedError } from 'src/error/error';
 import { getCacheContents } from 'src/init';
+import { isError } from 'app/src-public/scripts/error';
 import { keys } from 'app/src-public/scripts/obj/obj';
 import { runDetached } from 'app/src-public/scripts/promise/runDetached';
 import {
   AllFileData,
   DatapackData,
   FailedFileData,
-  fileDataKey,
   ModData,
   PluginData,
 } from 'app/src-electron/schema/filedata';
@@ -19,7 +19,7 @@ import { useMainStore } from 'src/stores/MainStore';
 import { useContentsStore } from 'src/stores/WorldTabs/ContentsStore';
 import { dangerDialogProp } from 'src/components/util/danger/iDangerDialog';
 import DangerDialog from 'src/components/util/danger/DangerDialog.vue';
-import { removeContent } from './contentList';
+import { findSameContents, removeContent, replaceContent } from './contentList';
 import { mergeReloadedContents } from './contentReload';
 
 type Content = DatapackData | ModData | PluginData;
@@ -74,19 +74,16 @@ export function useContentActions() {
   ) {
     const list = installed(type);
     if (list === undefined) return;
-    const key = fileDataKey(content);
-    const sameInstalled = list.find((c) => fileDataKey(c) === key);
-    const sameFailed = failed(type).find((c) => fileDataKey(c) === key);
+    const failedList = failed(type);
+    const sames = findSameContents(content, list, failedList);
 
     function __add() {
       // 同名のものは一覧から外し，新しいものに置き換える（保存で保存先のファイルが上書きされる）
-      if (sameInstalled !== undefined) removeContent(list ?? [], sameInstalled);
-      if (sameFailed !== undefined) removeFailedFromView(type, sameFailed);
-      list?.push(content);
+      replaceContent(list ?? [], failedList, content);
       onAdded?.();
     }
 
-    const same = sameInstalled ?? sameFailed;
+    const same = sames.installed ?? sames.failed;
     if (same === undefined) {
       __add();
       return;
@@ -139,21 +136,34 @@ export function useContentActions() {
       );
       checkError(
         res,
-        () => removeFailedFromView(type, content),
+        () => removeFailedFromView(world.id, type, content),
         (e) => tError(e)
       );
+      // 削除の前に外部で直された・削除された場合などに備え，画面を保存先の状態に合わせる
+      if (isError(res)) {
+        ignoreError(res, 'エラーは上で表示した');
+        await reloadContents();
+      }
     }
   }
 
   /**
    * 読み込みに失敗した追加コンテンツを，画面の一覧から外す
    *
+   * 削除の処理の間に表示するワールドが切り替わった場合は，切り替え先の一覧から誤って外さないよう何もしない
+   *
+   * @param world 外す追加コンテンツのワールド
    * @param type 追加コンテンツの種類
    * @param content 外す追加コンテンツ
    */
-  function removeFailedFromView(type: ContentType, content: FailedFileData) {
-    const list = failedContents.value?.failed[`${type}s`];
-    if (list !== undefined) removeContent(list, content);
+  function removeFailedFromView(
+    world: WorldID,
+    type: ContentType,
+    content: FailedFileData
+  ) {
+    const loaded = failedContents.value;
+    if (loaded === undefined || loaded.world !== world) return;
+    removeContent(loaded.failed[`${type}s`], content);
   }
 
   /**

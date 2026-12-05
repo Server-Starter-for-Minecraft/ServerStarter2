@@ -1,5 +1,10 @@
 import { describe, expect, test } from 'vitest';
-import { excludeInstalled, removeContent } from './contentList';
+import {
+  excludeInstalled,
+  findSameContents,
+  removeContent,
+  replaceContent,
+} from './contentList';
 
 /** テスト用の追加コンテンツ */
 const pack = (name: string, ext = '.zip') => ({ name, ext });
@@ -39,5 +44,55 @@ describe('excludeInstalled', () => {
     const result = excludeInstalled(candidates, [pack('A'), pack('B')]);
 
     expect(result).toEqual(candidates);
+  });
+});
+
+describe('findSameContents', () => {
+  test('導入済みのもの・読み込みに失敗したものから，名前と拡張子が同じものを探す', () => {
+    const installed = [pack('A'), pack('B')];
+    const failed = [pack('B'), pack('C')];
+
+    expect(findSameContents(pack('B'), installed, failed)).toEqual({
+      installed: pack('B'),
+      failed: pack('B'),
+    });
+    expect(findSameContents(pack('C'), installed, failed)).toEqual({
+      installed: undefined,
+      failed: pack('C'),
+    });
+  });
+
+  test('名前が同じでも拡張子が異なるものは同じとみなさない', () => {
+    const result = findSameContents(
+      pack('A', '.jar'),
+      [pack('A')],
+      [pack('A')]
+    );
+
+    expect(result).toEqual({ installed: undefined, failed: undefined });
+  });
+});
+
+describe('replaceContent', () => {
+  test('同じ名前のものを導入済み・読み込みに失敗したものの一覧から外し，新しいものを加える', () => {
+    const oldOne = { ...pack('A'), version: 'old' };
+    const newOne = { ...pack('A'), version: 'new' };
+    const installed = [oldOne, { ...pack('B'), version: '' }];
+    const failed = [pack('A'), pack('C')];
+
+    replaceContent(installed, failed, newOne);
+
+    expect(installed).toEqual([{ ...pack('B'), version: '' }, newOne]);
+    expect(failed).toEqual([pack('C')]);
+  });
+
+  test('同じ名前のものが無い場合は，そのまま加える', () => {
+    const installed = [pack('A')];
+    const failed = [pack('A', '')];
+
+    replaceContent(installed, failed, pack('B'));
+
+    expect(installed).toEqual([pack('A'), pack('B')]);
+    expect(failed).toEqual([pack('A', '')]);
   });
 });

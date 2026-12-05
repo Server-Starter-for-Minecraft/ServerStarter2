@@ -8,6 +8,7 @@ import { ContentType, useContentActions } from './contentActions';
 import { toDisplayText } from './contentFilter';
 
 interface Prop {
+  /** 追加コンテンツの種類 */
   contentType: ContentType;
   /** 読み込みに失敗した追加コンテンツ */
   content: FailedFileData;

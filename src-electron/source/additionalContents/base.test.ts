@@ -185,6 +185,20 @@ describe('読み込みに失敗した追加コンテンツ', () => {
     expect(await mods.child('Broken.txt').exists()).toBe(true);
   });
 
+  test('保存先の外を指す名前を渡されても，保存先の外のものは削除しない', async () => {
+    const outside = serverPath.child(LEVEL_NAME, 'OutsidePack');
+    await outside.mkdir(true);
+
+    const removed = await datapackFiles.removeFailed(serverPath, {
+      name: '../OutsidePack',
+      ext: '',
+      isFile: false,
+    });
+
+    expect(removed).toMatchObject({ key: 'data.path.notFound' });
+    expect(await outside.exists()).toBe(true);
+  });
+
   test('読み込めなかったコンテンツを削除できる', async () => {
     const datapacks = serverPath.child(LEVEL_NAME, 'datapacks');
     await datapacks.child('BrokenPack').mkdir(true);
