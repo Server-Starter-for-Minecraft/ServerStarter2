@@ -43,6 +43,8 @@ test('ワールドを検索すると一致するワールドだけが表示さ�
   session,
 }) => {
   const world = new WorldPage(session.page);
+  // 起動時に作られたワールドなど，テストの前からあるワールドの数
+  const before = await session.layout.worldItems.count();
   await session.layout.createWorld();
   await world.rename('AlphaWorld');
   await session.layout.createWorld();
@@ -53,7 +55,7 @@ test('ワールドを検索すると一致するワールドだけが表示さ�
   await expect(session.layout.worldItem('AlphaWorld')).toBeVisible();
 
   await session.layout.searchBox.fill('');
-  await expect(session.layout.worldItems).toHaveCount(2);
+  await expect(session.layout.worldItems).toHaveCount(before + 2);
 });
 
 test('表示中のワールドを複製すると，設定を引き継いだワールドが追加される', async ({
@@ -63,9 +65,10 @@ test('表示中のワールドを複製すると，設定を引き継いだワ�
   await session.layout.createWorld();
   await world.rename('Original');
   await world.selectVersion('1.20.1');
+  const before = await session.layout.worldItems.count();
 
   await session.layout.addWorld('表示中のワールドを複製');
-  await expect(session.layout.worldItems).toHaveCount(2);
+  await expect(session.layout.worldItems).toHaveCount(before + 1);
   // 複製したワールドが表示され，元のワールドのバージョンを引き継いでいる
   await expect(world.worldNameInput).not.toHaveValue('Original');
   await expect(world.versionSelect).toHaveValue('1.20.1');

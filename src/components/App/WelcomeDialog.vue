@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref } from 'vue';
 import { useI18n } from 'vue-i18n';
-import { getCssVar, useDialogPluginComponent } from 'quasar';
+import { useDialogPluginComponent } from 'quasar';
 import { Locale } from 'app/src-electron/schema/system';
 import { assets } from 'src/assets/assets';
 import { useSystemStore } from 'src/stores/SystemStore';
@@ -9,12 +9,14 @@ import SsA from '../util/base/ssA.vue';
 import SsBtn from '../util/base/ssBtn.vue';
 import SsI18nT from '../util/base/ssI18nT.vue';
 import SsSelect from '../util/base/ssSelect.vue';
+import { useThemeColors } from '../util/themeColors';
 
 defineEmits({ ...useDialogPluginComponent.emitsObject });
 const { dialogRef, onDialogHide, onDialogOK } = useDialogPluginComponent();
 
 const t = useI18n();
 const sysStore = useSystemStore();
+const themeColors = useThemeColors();
 const isAgree = ref(false);
 
 const localeOptions: { value: Locale; label: string }[] = [
@@ -65,7 +67,7 @@ function changeLocale(loc: Locale) {
             <q-icon
               :name="
                 assets.svg.systemLogo_filled(
-                  getCssVar('primary')?.replace('#', '%23')
+                  themeColors.primary.replace('#', '%23')
                 )
               "
             />

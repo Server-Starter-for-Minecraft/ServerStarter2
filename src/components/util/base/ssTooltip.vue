@@ -1,6 +1,4 @@
 <script setup lang="ts">
-import { getCssVar } from 'quasar';
-
 type Anchor =
   | 'top left'
   | 'top middle'
@@ -59,9 +57,7 @@ defineProps<Prop>();
       :style="{
         width: maxWidth,
         color: $q.dark.isActive ? 'white' : 'black',
-        'background-color': $q.dark.isActive
-          ? getCssVar('dark')?.toString()
-          : 'white',
+        'background-color': $q.dark.isActive ? 'var(--q-dark)' : 'white',
         border: `1.5px solid grey`,
         'font-size': fontSize ?? '.7rem',
       }"

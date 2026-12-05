@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { getCssVar } from 'quasar';
 import { checkError } from 'src/error/error';
 import { tError } from 'src/i18n/utils/tFunc';
 import SsBtn from 'src/components/util/base/ssBtn.vue';
@@ -62,7 +61,7 @@ function getCardSytleClass(active?: boolean, disable?: boolean) {
     role="group"
     :aria-label="title"
     class="card fit row no-wrap items-center"
-    :style="{ 'border-color': active ? getCssVar('primary') : 'transparent' }"
+    :style="{ 'border-color': active ? 'var(--q-primary)' : 'transparent' }"
   >
     <!-- パスが長い場合も操作ボタンと重ならないよう，ボタンの左側の幅に収めて省略表示する -->
     <q-item

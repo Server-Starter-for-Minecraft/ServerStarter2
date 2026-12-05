@@ -134,7 +134,16 @@ test('起動したワールドが一覧の先頭に並び，直前のログを�
 
   // 最後に遊んだワールドほど上に並ぶ
   await expect
-    .poll(async () => session.layout.worldNames())
+    .poll(async () => (await session.layout.worldNames())[0])
+    .toBe('FirstWorld');
+  // 遊んだことのないワールド同士（SecondWorld と起動時に作られたワールド）の順序は決まらないため，
+  // 作成した 2 つのワールドの前後だけを比べる
+  await expect
+    .poll(async () =>
+      (await session.layout.worldNames()).filter((name) =>
+        ['FirstWorld', 'SecondWorld'].includes(name)
+      )
+    )
     .toEqual(['FirstWorld', 'SecondWorld']);
 
   await consoleTab.showLatestLog();
@@ -161,9 +170,10 @@ test('バックアップから作ったワールドは，バックアップ時�
   const [backup] = await listBackups(join(session.userDataDir, 'servers'));
   expect(backup).toBeDefined();
 
+  const before = await session.layout.worldItems.count();
   await reserveOpenDialog(session.app, [backup]);
   await session.layout.restoreFromBackup();
-  await expect(session.layout.worldItems).toHaveCount(2);
+  await expect(session.layout.worldItems).toHaveCount(before + 1);
 
   // 復元したワールド（表示中のワールド）が，バックアップ時点の設定とデータを持つ
   await world.openTab('ホーム');
