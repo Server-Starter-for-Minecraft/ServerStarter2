@@ -7,6 +7,10 @@ import { z } from 'zod';
 import { Version } from 'app/src-electron/schema/version';
 import { Path } from 'app/src-electron/util/binary/path';
 import { deepcopy } from 'app/src-electron/util/deepcopy';
+import {
+  RawSettings,
+  VersionedSchema,
+} from 'app/src-electron/util/versioning/versionedSchema';
 import { JsonSourceHandler } from 'app/src-electron/util/wrapper/jsonFile';
 
 const embedTypes = ['JVM_ARGUMENT', 'JAR_PATH', 'LOG4J_ARG'] as const;
@@ -28,6 +32,43 @@ const VersionJsonZod = z.object({
   javaVersion: javaVersionZod.optional(),
   arguments: JarArgsZod.array(),
 });
+
+/**
+ * サーバーの画面（GUI）を開かずに起動する引数
+ *
+ * `--nogui` は，古い CraftBukkit 系（Spigot・PaperMC の 1.12.2 など）が知らないオプションとして起動に失敗し（#347），
+ * Forge 1.12.2 では画面を消せない。
+ * `nogui` は，すべての種類で起動でき画面を開かないことを確認している
+ * （2026 年 12 月，バニラ・Spigot・PaperMC・MohistMC・Forge・NeoForge・Fabric の 1.12.2〜26.3 の代表的な版で確認）
+ */
+const NO_GUI_ARG = 'nogui';
+
+/**
+ * 既定の引数の `--nogui` を `nogui` に置き換える（バージョン0 -> 1）
+ *
+ * @param data バージョン0の`version.json`の内容
+ * @returns バージョン1の内容
+ */
+function migrateNoGuiArg(data: RawSettings): RawSettings {
+  const args = data['arguments'];
+  if (!Array.isArray(args)) return data;
+  return {
+    ...data,
+    arguments: args.map((arg: unknown) =>
+      arg === '--nogui' ? NO_GUI_ARG : arg
+    ),
+  };
+}
+
+/**
+ * `version.json`のスキーマのバージョン管理
+ *
+ * VersionJsonの形式や既定の引数を変更する場合は，変更前のバージョンの内容を変換する処理を末尾に追加する
+ */
+export const versionJsonSchema = new VersionedSchema(VersionJsonZod, [
+  // 0 -> 1: 画面（GUI）を開かない指定を `--nogui` から `nogui` に変更
+  migrateNoGuiArg,
+]);
 
 type EmbedType = (typeof embedTypes)[number];
 export type VerJsonArg = z.infer<typeof JarArgsZod>;
@@ -51,9 +92,9 @@ export function generateVersionJsonHandler(
   verType: Version['type'],
   serverID: string
 ) {
-  return JsonSourceHandler.fromPath(
+  return JsonSourceHandler.fromVersionedPath(
     getVersionJsonPath(cacheFolder.child(`${verType}/${serverID}`)),
-    VersionJsonZod
+    versionJsonSchema
   );
 }
 
@@ -86,7 +127,7 @@ export function getVersionJsonObj(
     javaEncodingToUtf8(),
     { embed: 'LOG4J_ARG' },
     ..._customArgs,
-    '--nogui',
+    NO_GUI_ARG,
   ];
 
   const returnObj: VersionJson = {
@@ -140,7 +181,7 @@ if (import.meta.vitest) {
         '-Dlog4j2.formatMsgNoLookups=true',
         '-jar',
         { embed: 'JAR_PATH' },
-        '--nogui',
+        'nogui',
       ],
     };
 
@@ -156,7 +197,7 @@ if (import.meta.vitest) {
       '-Dlog4j2.formatMsgNoLookups=true',
       '-jar',
       'dummyPath',
-      '--nogui',
+      'nogui',
     ]);
     // 元データは変更しない
     expect(baseVerJsonDummy.arguments[0]).toBeTypeOf('object');
@@ -168,5 +209,24 @@ if (import.meta.vitest) {
       { JAR_PATH: ['a', 'b'], JVM_ARGUMENT: [], LOG4J_ARG: [] }
     );
     expect(replacedArgs).toEqual(['a', 'b', '--', 'a', 'b']);
+  });
+
+  // 以前のバージョンで作成したキャッシュも，`--nogui` を認識しないサーバーで起動できるようにする（#347）
+  test('バージョンが記録されていない`version.json`の`--nogui`は，`nogui`に置き換えて読み込む', () => {
+    const result = versionJsonSchema.safeParse({
+      download: { url: 'https://example.com/server.jar' },
+      arguments: [
+        { embed: 'JVM_ARGUMENT' },
+        '-jar',
+        { embed: 'JAR_PATH' },
+        '--nogui',
+      ],
+    });
+    expect(result.success && result.data.arguments).toEqual([
+      { embed: 'JVM_ARGUMENT' },
+      '-jar',
+      { embed: 'JAR_PATH' },
+      'nogui',
+    ]);
   });
 }

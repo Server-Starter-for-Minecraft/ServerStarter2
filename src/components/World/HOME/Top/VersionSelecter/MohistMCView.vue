@@ -24,12 +24,10 @@ const consoleStore = useConsoleStore();
 type MohistBuildType = AllMohistmcVersion[number]['builds'][number];
 
 /**
- * 描画する際にビルド番号とForgeの対応番号を記載する
- *
- * ビルドは新しい順に並ぶため，並び順を確認できるようビルド番号を先頭に出す
+ * 描画する際にForgeの対応番号を記載する
  */
 function getNumberName(build: MohistBuildType) {
-  const showingName = `#${build.id} ${build.name.slice(0, 8)}`;
+  const showingName = build.name.slice(0, 8);
   if (build.forge_version !== void 0) {
     return `${showingName} (Forge: ${build.forge_version})`;
   } else {

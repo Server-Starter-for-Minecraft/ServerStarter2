@@ -7,7 +7,11 @@ import { isError } from 'app/src-electron/util/error/error';
 import { sleep } from 'app/src-electron/util/promise/sleep';
 import { JsonSourceHandler } from 'app/src-electron/util/wrapper/jsonFile';
 import { getJarPath, ReadyVersion } from './base';
-import { getVersionJsonObj, VersionJson } from './utils/versionJson';
+import {
+  getVersionJsonObj,
+  getVersionJsonPath,
+  VersionJson,
+} from './utils/versionJson';
 
 /** キャッシュ生成処理の実行状況の記録 */
 type GenerationRecord = {
@@ -178,7 +182,7 @@ describe('サーバーの起動に使うランタイム', async () => {
 /**
  * 起動の引数の組み立てを確かめるための，ダウンロードを行わない Spigot のテスト用の実装
  *
- * 引数は実際の Spigot と同じく，バニラ用の既定の引数（`--nogui` を含む）を使う
+ * 引数は実際の Spigot と同じく，バニラ用の既定の引数を使う
  */
 class OfflineSpigotVersion extends ReadyVersion<SpigotVersion> {
   get serverID() {
@@ -198,8 +202,9 @@ describe('Bukkit 系のサーバーの起動の引数', async () => {
   const workPath = new Path(__dirname).child('work', 'base-bukkit');
   await workPath.emptyDir();
 
-  test('Spigot 1.12.2 は `--nogui` を付けず，log4j の設定ファイルを差し替えずに起動する', async () => {
-    const version = SpigotVersion.parse({ type: 'spigot', id: '1.12.2' });
+  const version = SpigotVersion.parse({ type: 'spigot', id: '1.12.2' });
+
+  test('Spigot 1.12.2 は `nogui` で画面を開かないよう指定し，log4j の設定ファイルを差し替えずに起動する', async () => {
     const serverPath = workPath.child('server');
     const res = await new OfflineSpigotVersion(
       version,
@@ -209,6 +214,7 @@ describe('Bukkit 系のサーバーの起動の引数', async () => {
 
     const command = res.getCommand({ jvmArgs: [] });
     // 1.12.2 の CraftBukkit は `--nogui` を認識せず停止する（#347）
+    expect(command).toContain('nogui');
     expect(command).not.toContain('--nogui');
     // Mojang の log4j の設定ファイルを使うと，コンソールに出力されなくなる（#346）
     expect(command).toContain('-Dlog4j2.formatMsgNoLookups=true');
@@ -216,5 +222,37 @@ describe('Bukkit 系のサーバーの起動の引数', async () => {
       false
     );
     expect(await serverPath.child('log4j2_112-116.xml').exists()).toBe(false);
+  });
+
+  test('以前のバージョンで作成したキャッシュ（`--nogui` を含む version.json）でも，`--nogui` を付けずに起動する', async () => {
+    const cachePath = workPath.child('old-cache');
+    // バージョンを記録する前の形式の version.json
+    await getVersionJsonPath(cachePath.child('spigot', version.id)).writeJson({
+      download: { url: 'https://example.com/server.jar' },
+      arguments: [
+        { embed: 'JVM_ARGUMENT' },
+        '-Dfile.encoding=UTF-8',
+        { embed: 'LOG4J_ARG' },
+        '-jar',
+        { embed: 'JAR_PATH' },
+        '--nogui',
+        // キャッシュの version.json が使われたことを確かめる目印
+        '--old-cache-marker',
+      ],
+    });
+
+    const res = await new OfflineSpigotVersion(
+      version,
+      cachePath
+    ).completeReady4VersionFiles(
+      workPath.child('old-cache-server'),
+      async () => {}
+    );
+    assertOk(res);
+
+    const command = res.getCommand({ jvmArgs: [] });
+    expect(command).toContain('--old-cache-marker');
+    expect(command).toContain('nogui');
+    expect(command).not.toContain('--nogui');
   });
 });

@@ -12,7 +12,6 @@ import {
 import { UnknownVersion, Version } from '../../../schema/version';
 import { Path } from '../../../util/binary/path';
 import { getLog4jArg, saveLog4JPatch } from './utils/log4j';
-import { removeUnsupportedNoGui } from './utils/noGui';
 import {
   generateVersionJsonHandler,
   replaceEmbedArgs,
@@ -306,13 +305,11 @@ export abstract class ReadyVersion<
       runtime: runtime,
       getCommand: (option: { jvmArgs: string[] }) => {
         const log4jArg = getLog4jArg(this._version);
-        const args = replaceEmbedArgs(verJson.arguments, {
+        return replaceEmbedArgs(verJson.arguments, {
           JAR_PATH: [getJarPath(targetPath).path],
           JVM_ARGUMENT: option.jvmArgs,
           LOG4J_ARG: log4jArg ? [log4jArg] : [],
         });
-        // `--nogui` は作成済みのキャッシュ（version.json）にも含まれるため，起動の引数を作るときに直す
-        return removeUnsupportedNoGui(this._version, args);
       },
     };
   }
