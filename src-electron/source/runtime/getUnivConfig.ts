@@ -15,9 +15,12 @@ import { runtimeLoggers } from './base';
 const logger = runtimeLoggers().univConfig();
 
 // betaとgammaはメジャーバージョンが共に17のため，より新しいgammaを優先する
+// minecraft-java-exe（Windows のみ，バージョン 14）はランチャー用の実行ファイル（MinecraftJava.exe）のみを含み，
+// java.exe を含まないため，サーバーの起動には使えない
 const EXCLUDE_COMPONENTS = [
   'java-runtime-beta',
   'java-runtime-gamma-snapshot',
+  'minecraft-java-exe',
 ] as const;
 const McTargetComponent = z.string();
 type McTargetComponent = z.infer<typeof McTargetComponent>;
@@ -173,6 +176,38 @@ if (import.meta.vitest) {
     test('バージョンの指定が無い場合は，最も新しいランタイムを選ぶ', () => {
       expect(selectRuntimeComponent(available, undefined)).toBe(
         'java-runtime-delta'
+      );
+    });
+  });
+
+  describe('getConvertersJdk2Component', () => {
+    /** 指定したバージョン名のコンポーネントを 1 つ持つ，マニフェストの項目 */
+    const entry = (name: string) => [
+      {
+        availability: { group: 0, progress: 0 },
+        manifest: { sha1: '', size: 0, url: 'https://example.com' },
+        version: { name, released: '2021-01-01T00:00:00+00:00' },
+      },
+    ];
+
+    test('java.exe を含まない minecraft-java-exe は候補にせず，Java 11 の指定では Java 16 のランタイムを選ぶ', () => {
+      const manifest = McRuntimeManifest.parse({
+        linux: {},
+        'mac-os': {},
+        'mac-os-arm64': {},
+        'windows-arm64': {},
+        'windows-x64': {
+          'jre-legacy': entry('8u51'),
+          'java-runtime-alpha': entry('16.0.1.9.1'),
+          'java-runtime-gamma': entry('17.0.21.1-1'),
+          'minecraft-java-exe': entry('14'),
+        },
+      });
+
+      const converters = getConvertersJdk2Component(manifest);
+
+      expect(selectRuntimeComponent(converters['windows-x64'], 11)).toBe(
+        'java-runtime-alpha'
       );
     });
   });
