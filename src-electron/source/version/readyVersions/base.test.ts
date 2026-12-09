@@ -3,6 +3,7 @@ import { describe, expect, test } from 'vitest';
 import { Failable } from 'app/src-electron/schema/error';
 import { SpigotVersion, VanillaVersion } from 'app/src-electron/schema/version';
 import { Path } from 'app/src-electron/util/binary/path';
+import { errorMessage } from 'app/src-electron/util/error/construct';
 import { isError } from 'app/src-electron/util/error/error';
 import { sleep } from 'app/src-electron/util/promise/sleep';
 import { JsonSourceHandler } from 'app/src-electron/util/wrapper/jsonFile';
@@ -225,9 +226,12 @@ describe('Bukkit 系のサーバーの起動の引数', async () => {
   });
 
   test('以前のバージョンで作成したキャッシュ（`--nogui` を含む version.json）でも，`--nogui` を付けずに起動する', async () => {
-    const cachePath = workPath.child('old-cache');
+    const readyOperator = new OfflineSpigotVersion(
+      version,
+      workPath.child('old-cache')
+    );
     // バージョンを記録する前の形式の version.json
-    await getVersionJsonPath(cachePath.child('spigot', version.id)).writeJson({
+    await getVersionJsonPath(readyOperator.cachePath).writeJson({
       download: { url: 'https://example.com/server.jar' },
       arguments: [
         { embed: 'JVM_ARGUMENT' },
@@ -241,10 +245,7 @@ describe('Bukkit 系のサーバーの起動の引数', async () => {
       ],
     });
 
-    const res = await new OfflineSpigotVersion(
-      version,
-      cachePath
-    ).completeReady4VersionFiles(
+    const res = await readyOperator.completeReady4VersionFiles(
       workPath.child('old-cache-server'),
       async () => {}
     );
@@ -254,5 +255,71 @@ describe('Bukkit 系のサーバーの起動の引数', async () => {
     expect(command).toContain('--old-cache-marker');
     expect(command).toContain('nogui');
     expect(command).not.toContain('--nogui');
+  });
+});
+
+/**
+ * 作成済みの `version.json` を作り直そうとして，オフラインのために失敗するサーバーのテスト用の実装
+ */
+class OfflineRegenerateVersion extends ReadyVersion<VanillaVersion> {
+  get serverID() {
+    return this._version.id;
+  }
+
+  protected async needsRegenerateVersionJson(): Promise<boolean> {
+    return true;
+  }
+
+  protected async generateVersionJson(): Promise<Failable<VersionJson>> {
+    return errorMessage.data.url.fetch({
+      url: 'https://example.com/version.json',
+      status: 0,
+      statusText: 'offline',
+    });
+  }
+
+  protected async generateCachedJar(): Promise<Failable<void>> {
+    return getJarPath(this.cachePath).writeText('jar');
+  }
+}
+
+describe('作成済みの version.json の作り直し', async () => {
+  const workPath = new Path(__dirname).child('work', 'base-regenerate');
+  await workPath.emptyDir();
+
+  const version = VanillaVersion.parse({
+    type: 'vanilla',
+    id: '1.16.5',
+    release: true,
+  });
+
+  test('作り直しに失敗しても，作成済みの version.json があれば以前の指定のまま起動する', async () => {
+    const readyOperator = new OfflineRegenerateVersion(
+      version,
+      workPath.child('cache')
+    );
+    await getVersionJsonPath(readyOperator.cachePath).writeJson(
+      getVersionJsonObj('https://example.com/server.jar', true, undefined, {
+        component: 'java-runtime-gamma',
+      })
+    );
+
+    const res = await readyOperator.completeReady4VersionFiles(
+      workPath.child('server'),
+      async () => {}
+    );
+    assertOk(res);
+    expect(res.runtime).toEqual({
+      type: 'minecraft',
+      version: 'java-runtime-gamma',
+    });
+  });
+
+  test('version.json が無い場合は，作成の失敗をエラーとして返す', async () => {
+    const res = await new OfflineRegenerateVersion(
+      version,
+      workPath.child('empty-cache')
+    ).completeReady4VersionFiles(workPath.child('server2'), async () => {});
+    expect(isError(res)).toBe(true);
   });
 });

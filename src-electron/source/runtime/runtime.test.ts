@@ -102,17 +102,32 @@ async function serveRuntime() {
   });
 }
 
+/** ランタイムの導入先（キャッシュ） */
+const cachePath = workPath.child('cache');
+
+/** universal から実体のランタイムを選んだ回数 */
+let universalSelections: number;
+
 /** ランタイムの導入先（キャッシュ）を空にした状態のコンテナを用意する */
 async function createContainer() {
-  const cachePath = workPath.child('cache');
   const emptied = await cachePath.emptyDir();
   expect(isError(emptied)).toBe(false);
   // universal（メジャーバージョン指定）は，配布している唯一のランタイムに対応させる
-  return new RuntimeContainer(cachePath, async () => RUNTIME);
+  return new RuntimeContainer(cachePath, async () => {
+    universalSelections += 1;
+    return RUNTIME;
+  });
 }
+
+/** Java 25 を指定する universal のランタイム */
+const UNIVERSAL_25 = {
+  type: 'universal',
+  majorVersion: JavaMajorVersion.parse(25),
+} as const satisfies Runtime;
 
 beforeEach(async () => {
   fetchCounts = new Map();
+  universalSelections = 0;
   await serveRuntime();
 });
 
@@ -150,5 +165,41 @@ describe('RuntimeContainer.ready', () => {
 
     expect(await second.readText()).toBe(FILES.java.content);
     expect(fetchCounts.get(FILES.java.url)).toBe(1);
+  });
+
+  test('universal は，一度選んだランタイムを次回以降も選び直さずに使う', async () => {
+    const container = await createContainer();
+
+    assertOk(await container.ready(UNIVERSAL_25, 'windows-x64', true));
+    const second = await container.ready(UNIVERSAL_25, 'windows-x64', true);
+    assertOk(second);
+
+    expect(await second.readText()).toBe(FILES.javaw.content);
+    expect(universalSelections).toBe(1);
+  });
+
+  test('以前の選び方で記録した universal のランタイムは，選び直す', async () => {
+    const container = await createContainer();
+
+    // 以前のバージョンで記録したメタ（選び方の版が無い）が，導入済みの別のランタイムを指している
+    // （以前のバージョンが書き出したメタを，ディスク上の保存先・形式のまま再現する）
+    const oldBin = cachePath.child('bin', 'old');
+    const oldJava = 'old java binary';
+    assertOk(await oldBin.child('java.exe').writeText(oldJava));
+    assertOk(await oldBin.child('javaw.exe').writeText(oldJava));
+    const oldSha1 = await sha1(oldJava);
+    assertOk(
+      await cachePath
+        .child('meta', 'windows', 'x64', 'universal', '25.json')
+        .writeJson({
+          base: { path: oldBin.path },
+          java: { path: oldBin.child('java.exe').path, sha1: oldSha1 },
+          javaw: { path: oldBin.child('javaw.exe').path, sha1: oldSha1 },
+        })
+    );
+
+    const result = await container.ready(UNIVERSAL_25, 'windows-x64', true);
+    assertOk(result);
+    expect(await result.readText()).toBe(FILES.javaw.content);
   });
 });

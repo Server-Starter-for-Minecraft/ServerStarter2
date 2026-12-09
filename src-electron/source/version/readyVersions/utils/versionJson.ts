@@ -4,9 +4,11 @@
  * 各バージョンフォルダ内の`version.json`がこの情報を格納する
  */
 import { z } from 'zod';
+import { Failable } from 'app/src-electron/schema/error';
 import { Version } from 'app/src-electron/schema/version';
 import { Path } from 'app/src-electron/util/binary/path';
 import { deepcopy } from 'app/src-electron/util/deepcopy';
+import { isError } from 'app/src-electron/util/error/error';
 import {
   RawSettings,
   VersionedSchema,
@@ -64,11 +66,37 @@ function migrateNoGuiArg(data: RawSettings): RawSettings {
  * `version.json`のスキーマのバージョン管理
  *
  * VersionJsonの形式や既定の引数を変更する場合は，変更前のバージョンの内容を変換する処理を末尾に追加する
+ * 生成する内容を変えて作成済みの`version.json`を作り直したい場合も，変換処理（内容を変えないものでよい）を追加して版を上げ，
+ * `ReadyVersion.needsRegenerateVersionJson()`で記録された版と比べる
  */
 export const versionJsonSchema = new VersionedSchema(VersionJsonZod, [
   // 0 -> 1: 画面（GUI）を開かない指定を `--nogui` から `nogui` に変更
   migrateNoGuiArg,
 ]);
+
+/**
+ * MohistMC・Spigot の `version.json` に，サーバーの起動に必要な Java を書き込むようにしたスキーマの版
+ *
+ * この版より前の MohistMC・Spigot の `version.json` は，必要な Java を満たさない指定が書かれていることがあるため作り直す
+ * （正しい指定には Jar の解析や配布元の情報が必要で，データの変換（`versionJsonSchema` の移行処理）では直せないため）
+ */
+export const REQUIRED_JAVA_SCHEMA_VERSION = 1;
+
+/**
+ * `version.json` に記録されたスキーマの版を，移行する前の値のまま読み取る
+ *
+ * `generateVersionJsonHandler()` の読み込みは最新のスキーマに移行した内容を返すため，作成時の版を知る必要がある場合に使う
+ *
+ * @param cwdPath `version.json` を置くフォルダ
+ * @returns スキーマの版（記録されていない場合は 0）。読み込めない場合はエラー
+ */
+export async function readVersionJsonSchemaVersion(
+  cwdPath: Path
+): Promise<Failable<number>> {
+  const raw = await getVersionJsonPath(cwdPath).readJson(z.unknown());
+  if (isError(raw)) return raw;
+  return versionJsonSchema.versionOf(raw);
+}
 
 type EmbedType = (typeof embedTypes)[number];
 export type VerJsonArg = z.infer<typeof JarArgsZod>;
