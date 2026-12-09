@@ -271,8 +271,41 @@ ruleTester.run('no-failable-cast', noFailableCast, {
     `${PRELUDE} export const c = [1] as const;`,
     // 型パラメータは制約の型で判定する（Failable を制約に持つ型へのアサーションはエラーを消さない）
     `${PRELUDE} export function f<R extends Failable<number>>(x: Failable<number>) { return x as R; }`,
+    // エラーを含む型の変数・プロパティへの代入はエラーを消さない
+    `${PRELUDE} export async function f() { let v: Failable<number> = 0; v = await load(); return v; }`,
+    // Failable<unknown> は unknown に畳み込まれるが，型注釈で Failable を使っていれば許可する
+    `${PRELUDE} export async function f() { let v: Failable<unknown> = undefined; v = await load(); return v; }`,
+    `${PRELUDE} export const ps: Promise<Failable<unknown>>[] = [load()];`,
+    `${PRELUDE} export class C { private lock: Promise<Failable<number>> | undefined; run() { this.lock = load(); } }`,
+    // 利用側で定義した別名の中の Failable<unknown> もたどる
+    `${PRELUDE} type Lock = Promise<Failable<unknown>>; export class C { private lock: Lock | undefined; run() { this.lock = load(); } }`,
+    // 添字の代入は要素の型で判定する（添字の変数の宣言は見ない）
+    `${PRELUDE} export function f(m: Record<string, Failable<unknown>>, k: string) { m[k] = loadSync(); }`,
+    // 型注釈の無い変数は値から型が推論されるため，エラーは消えない
+    `${PRELUDE} export function f() { let x; x = loadSync(); return x; }`,
   ],
   invalid: [
+    // 型注釈の無い unknown への代入で，その後の await による捨て方を no-ignored-failable から隠す
+    {
+      code: `${PRELUDE} export class C { private lock: Promise<unknown> | undefined; async run() { this.lock = load(); await this.lock; } }`,
+      errors: [{ messageId: 'widen' }],
+    },
+    {
+      code: `${PRELUDE} export async function f() { let v: unknown; v = await load(); return v; }`,
+      errors: [{ messageId: 'widen' }],
+    },
+    {
+      code: `${PRELUDE} export const v: unknown = loadSync();`,
+      errors: [{ messageId: 'widen' }],
+    },
+    {
+      code: `${PRELUDE} export class C { private v: Promise<unknown> = load(); }`,
+      errors: [{ messageId: 'widen' }],
+    },
+    {
+      code: `${PRELUDE} export function f(m: Record<string, unknown>, k: string) { m[k] = loadSync(); }`,
+      errors: [{ messageId: 'widen' }],
+    },
     {
       code: `${PRELUDE} export async function f() { return (await load()) as number; }`,
       errors: [{ messageId: 'cast' }],

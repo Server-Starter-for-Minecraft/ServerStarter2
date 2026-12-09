@@ -64,12 +64,17 @@ export async function getVersionMainfest(
     if (isError(resJson)) return resJson;
     // 取得したJsonを`version_manifest_v2.json`に保存する
     const written = await manifestHandler.write(resJson);
-    if (isError(written)) return written;
-  } else {
-    // 取得できない場合は保存済みの内容を使う（取得の失敗はログに残す）
-    sourceLoggers().version.manifest().warn(response);
+    if (isError(written)) {
+      ignoreError(
+        written,
+        'キャッシュは次回の取得時に保存し直せるため，保存できなくても取得した内容を返す'
+      );
+    }
+    return resJson;
   }
 
+  // 取得できない場合は保存済みの内容を使う（取得の失敗はログに残す）
+  sourceLoggers().version.manifest().warn(response);
   return manifestHandler.read();
 }
 
