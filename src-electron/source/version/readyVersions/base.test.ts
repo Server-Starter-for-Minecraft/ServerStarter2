@@ -287,9 +287,10 @@ describe('作成済みの version.json の作り直し', async () => {
   const workPath = new Path(__dirname).child('work', 'base-regenerate');
   await workPath.emptyDir();
 
+  // Log4Shell の対策で設定ファイルを取得しない（通信しない）バージョンを使う
   const version = VanillaVersion.parse({
     type: 'vanilla',
-    id: '1.16.5',
+    id: '1.20.4',
     release: true,
   });
 
