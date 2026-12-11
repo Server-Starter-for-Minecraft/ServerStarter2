@@ -5,8 +5,9 @@ import {
   ESLintUtils,
 } from '@typescript-eslint/utils';
 import { createRule } from '../utils/createRule.js';
+import { findErrorGuard } from '../utils/errorGuard.js';
 import { reportOutsideInSourceTest } from '../utils/scope.js';
-import { containsError, resolveSymbol } from '../utils/types.js';
+import { containsError } from '../utils/types.js';
 
 /**
  * エラーを確認した後に，そのエラーを使わずに処理を終える（握りつぶす）ことを禁止する
@@ -34,12 +35,7 @@ import { containsError, resolveSymbol } from '../utils/types.js';
 /** @typedef {import('@typescript-eslint/utils').TSESTree.Node} Node */
 /** @typedef {import('@typescript-eslint/utils').TSESTree.Expression} Expression */
 
-/**
- * @typedef {object} ErrorGuard
- * @property {string} name 判定関数の名前
- * @property {'error' | 'valid'} kind エラーのときに真を返すか（error），正常のときに真を返すか（valid）
- * @property {RegExp} declarationFile 宣言元のファイルのパスに一致する正規表現
- */
+/** @typedef {import('../utils/errorGuard.js').ErrorGuard} ErrorGuard */
 
 export default createRule({
   name: 'no-silent-error',
@@ -140,17 +136,10 @@ export default createRule({
       ) {
         return undefined;
       }
-      const symbol = resolveSymbol(
+      const guard = findErrorGuard(
         checker,
-        services.esTreeNodeToTSNodeMap.get(expr.callee)
-      );
-      if (symbol === undefined) return undefined;
-      const guard = guards.find(
-        (g) =>
-          g.name === symbol.getName() &&
-          (symbol.declarations ?? []).some((d) =>
-            g.declarationFile.test(d.getSourceFile().fileName)
-          )
+        services.esTreeNodeToTSNodeMap.get(expr.callee),
+        guards
       );
       if (guard === undefined) return undefined;
       const errorWhenTrue = (guard.kind === 'error') !== negated;

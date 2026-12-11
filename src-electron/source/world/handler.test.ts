@@ -1,3 +1,4 @@
+import { assertOk } from 'app/test/util/assert';
 import { promises } from 'fs';
 import fs from 'fs-extra';
 import {
@@ -233,7 +234,7 @@ describe('WorldHandler サーバー起動時のポート番号', () => {
 
     server.stop();
     const result = await running;
-    expect(isError(result.value)).toBe(false);
+    assertOk(result.value);
   });
 
   test('Ngrok利用時は起動直後に保存が行われても，Ngrokが転送するポート番号で起動する', async () => {
@@ -345,7 +346,7 @@ describe('WorldHandler サーバー起動時のポート番号', () => {
     const server = await waitServerLaunched(1);
     server.stop();
     const result = await running;
-    expect(isError(result.value)).toBe(false);
+    assertOk(result.value);
   });
 
   /** 書き込む内容（文字列・バイト列のどちらで渡されても）を文字列として返す */
@@ -409,7 +410,7 @@ describe('WorldHandler サーバー起動時のポート番号', () => {
     const running = handler.run(new GroupProgressor());
     const server = await waitServerLaunched(1);
     server.stop();
-    expect(isError((await running).value)).toBe(false);
+    assertOk((await running).value);
   });
 
   test('起動準備中の進捗表示で例外が発生しても，サーバーが管理できない状態で起動したまま残らない', async () => {
@@ -427,7 +428,7 @@ describe('WorldHandler サーバー起動時のポート番号', () => {
     const running = handler.run(new GroupProgressor());
     const server = await waitServerLaunched(1);
     server.stop();
-    expect(isError((await running).value)).toBe(false);
+    assertOk((await running).value);
   });
 
   test('サーバーの実行処理が例外で終了した場合も，ポート番号を戻して再度起動できる', async () => {
@@ -445,7 +446,7 @@ describe('WorldHandler サーバー起動時のポート番号', () => {
     const rerun = handler.run(new GroupProgressor());
     const server2 = await waitServerLaunched(2);
     server2.stop();
-    expect(isError((await rerun).value)).toBe(false);
+    assertOk((await rerun).value);
   });
 
   test('Ngrokの終了に失敗しても，ポート番号を戻して終了する', async () => {
@@ -457,7 +458,7 @@ describe('WorldHandler サーバー起動時のポート番号', () => {
     server.stop();
     const result = await running;
 
-    expect(isError(result.value)).toBe(false);
+    assertOk(result.value);
     expect((await loadProperties(handler))['server-port']).toBe(USER_PORT);
   });
 });
@@ -495,7 +496,7 @@ describe('WorldHandler ワールドの複製', () => {
     const newName = WorldName.parse(`${world.name}_locked`);
     const result = await handler.duplicate(newName);
 
-    expect(isError(result.value)).toBe(false);
+    assertOk(result.value);
     // 複製元のワールドデータがコピーされている
     expect(await workPath.child(newName, 'server.properties').exists()).toBe(
       true
@@ -532,7 +533,7 @@ describe('WorldHandler ワールドの複製', () => {
     expect(
       await existing.getSavePath().child('server.properties').exists()
     ).toBe(true);
-    expect(isError(WorldHandler.get(existing.id))).toBe(false);
+    assertOk(WorldHandler.get(existing.id));
   });
 
   test('異なるワールドから同じ名前へ同時に複製しても、複製に成功したワールドを削除しない', async () => {
@@ -563,7 +564,7 @@ describe('WorldHandler ワールドの複製', () => {
       expect(
         await workPath.child(world.name, 'server.properties').exists()
       ).toBe(true);
-      expect(isError(WorldHandler.get(world.id))).toBe(false);
+      assertOk(WorldHandler.get(world.id));
     }
   });
 
@@ -629,7 +630,7 @@ describe('WorldHandler サーバー終了後の自動シャットダウン', () 
     const server = await waitServerLaunched(1);
     server.stop();
     const result = await running;
-    expect(isError(result.value)).toBe(false);
+    assertOk(result.value);
     await vi.waitFor(() => expect(checkShutdown).toHaveBeenCalled(), {
       timeout: 5000,
     });

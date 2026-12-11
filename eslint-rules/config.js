@@ -349,6 +349,13 @@ const EXCEPTION_CONVERTER_DEFINITIONS = [
     reason:
       '一時的なファイルロックかどうかを例外のエラーコードで判定して再試行するため（safeExecAsync ではエラーコードが失われる）',
   },
+  {
+    name: 'safeRequest',
+    files: ['src-electron/util/binary/bytesData.ts'],
+    async: true,
+    reason:
+      '通信の失敗の理由（接続の拒否・切断など）は fetch の例外の cause にのみ入るため（safeExecAsync では cause が失われる）',
+  },
 ];
 
 /**
@@ -631,9 +638,9 @@ export const UNCONVERTED_EXTERNAL_CALL_EXCEPTIONS = [
 ];
 
 /**
- * エラーの判定関数（`serverstarter/no-silent-error` で使う）
+ * エラーの判定関数（`serverstarter/no-silent-error`・`serverstarter/no-boolean-success-assertion` で使う）
  *
- * @type {import('./rules/no-silent-error.js').ErrorGuard[]}
+ * @type {import('./utils/errorGuard.js').ErrorGuard[]}
  */
 export const ERROR_GUARDS = [
   {

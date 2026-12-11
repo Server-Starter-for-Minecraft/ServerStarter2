@@ -15,13 +15,78 @@ import { Path } from './path';
 const loggers = () => utilLoggers().BytesData;
 
 /**
+ * 通信の処理を実行し，例外を，どの URL への通信がなぜ失敗したかが分かるエラーにして返す
+ *
+ * fetch は通信の失敗を `fetch failed` などとだけ伝え，接続の拒否・切断・時間切れなどの理由を `cause` に持つ。
+ * safeExecAsync で変換すると `cause` が失われ，失敗の理由を区別できないため，例外を直接受け取って変換する（#352）
+ *
+ * @param url 通信先の URL
+ * @param operation 通信の処理（fetch・応答の本文の受信）
+ * @returns 処理の結果（例外が投げられた場合は data.url.requestFailed）
+ */
+async function safeRequest<T>(
+  url: string,
+  operation: () => Promise<T>
+): Promise<Failable<T>> {
+  try {
+    return await operation();
+  } catch (e) {
+    return errorMessage.data.url.requestFailed({
+      url,
+      message:
+        e instanceof Error
+          ? `${e.constructor.name}: ${describeRequestError(e)}`
+          : `${typeof e}: ${String(e)}`,
+    });
+  }
+}
+
+/**
+ * 通信の例外の内容を，原因（`cause`）を含めて文字列にする
+ *
+ * IPv4 と IPv6 の両方で接続を試みた場合の原因は `AggregateError` になり，メッセージは空で，
+ * 理由はエラーコード（`code`）と個々の例外（`errors`）にのみ入るため，それらも含める。
+ * 通信の例外の原因は Error であるため，Error 以外の原因はたどらない
+ *
+ * @param error 例外
+ * @param visited 今たどっている経路の例外（原因が循環している場合に止めるため）
+ * @returns `メッセージ [コード] (cause: 原因のメッセージ)` の形の文字列
+ */
+function describeRequestError(
+  error: Error,
+  visited: Set<Error> = new Set()
+): string {
+  visited.add(error);
+  const describe = (e: Error) =>
+    visited.has(e) ? '...' : describeRequestError(e, visited);
+
+  const code =
+    'code' in error && typeof error.code === 'string' ? error.code : undefined;
+  let message = [error.message, code === undefined ? '' : `[${code}]`]
+    .filter((m) => m !== '')
+    .join(' ');
+  if (error instanceof AggregateError) {
+    const errors = error.errors.filter((e) => e instanceof Error);
+    if (errors.length > 0) {
+      message += ` (errors: ${errors.map(describe).join(', ')})`;
+    }
+  }
+  if (error.cause instanceof Error) {
+    message += ` (cause: ${describe(error.cause)})`;
+  }
+  // 循環ではなく，同じ例外が別の経路（errors と cause など）に現れた場合は省略しない
+  visited.delete(error);
+  return message;
+}
+
+/**
  * Electron上ではChromiumのネットワークスタック(net.fetch)を使用する
  * (ホストごとの同時接続数制限やシステムのプロキシ設定が適用される)
  * テスト環境などElectron外で実行される場合は標準のfetchを使用する
  */
 const fetchURL = async (url: string, init?: RequestInit) =>
-  // 通信の失敗（例外）は Failable に変換する
-  safeExecAsync(async () =>
+  // 通信の失敗（例外）は，URL と原因を含むエラーに変換する
+  safeRequest(url, async () =>
     electron ? electron.net.fetch(url, init) : fetch(url, init)
   );
 
@@ -59,7 +124,8 @@ export class BytesData {
         statusText: res.statusText,
       });
     }
-    const buffer = await safeExecAsync(async () =>
+    // 応答の本文の受信の途中で通信が切れた場合も，どの URL かと原因を残す
+    const buffer = await safeRequest(url, async () =>
       Buffer.from(await res.arrayBuffer())
     );
     if (isError(buffer)) {
@@ -82,8 +148,10 @@ export class BytesData {
       return result;
     }
 
-    const msg = `hash value missmatch expected: ${hash} calculated: ${calcHash}`;
-    logger.error(msg);
+    logger.error('hash value mismatch', {
+      expected: hash.value,
+      calculated: calcHash,
+    });
     return errorMessage.data.hashNotMatch({
       hashtype: hash.type,
       type: 'url',
@@ -407,9 +475,7 @@ if (import.meta.vitest) {
         'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAYAAADED76LAAAACXBIWXMAAAsTAAALEwEAmpwYAAAARElEQVR4nGNI9rT5jw3vZRAG0wz4JFEUfNgwAYxBkiAaRQG6JAyDFcAkkCVjwv////XrF5iNUwEIgBWgG4uOwSbgUwAA9rumUIV0HXQAAAAASUVORK5CYII=';
       const data4 = await BytesData.fromBase64URI(base64uri);
       assertOk(data4);
-      expect(
-        isError(await data4.write(workPath.child('sample.png').path))
-      ).toBe(false);
+      assertOk(await data4.write(workPath.child('sample.png').path));
       await expect(data4.encodeURI('image/png')).resolves.toBe(base64uri);
 
       // URL
@@ -479,7 +545,7 @@ if (import.meta.vitest) {
         type: 'sha1',
         value: sha1,
       });
-      expect(isError(bytes)).toBe(false);
+      assertOk(bytes);
 
       // ハッシュ値が一致しない場合はエラー
       const mismatch = await BytesData.fromURL(server.url('/text'), {
@@ -487,6 +553,98 @@ if (import.meta.vitest) {
         value: '0000000000000000000000000000000000000000',
       });
       expect(isError(mismatch)).toBe(true);
+    });
+
+    test('通信そのものに失敗した場合は，URL と失敗の原因をエラーに含める', async () => {
+      // 使われていないポート（一度開いて閉じる）へ接続し，接続を拒否させる
+      const { createServer } = await import('node:net');
+      const probe = createServer();
+      await new Promise<void>((resolve) => probe.listen(0, resolve));
+      const address = probe.address();
+      const port = typeof address === 'object' && address ? address.port : 0;
+      await new Promise((resolve) => probe.close(resolve));
+      const url = `http://127.0.0.1:${port}/closed`;
+
+      const res = await BytesData.fromURL(url);
+      // 失敗の理由（接続の拒否）が，fetch の例外の原因（cause）から取り出されている（#352）
+      expect(res).toMatchObject({
+        key: 'data.url.requestFailed',
+        arg: { url },
+      });
+      expect(JSON.stringify(res)).toContain('ECONNREFUSED');
+    });
+
+    test('応答の本文の受信の途中で通信が切れた場合も，URL をエラーに含める', async () => {
+      // 応答の先頭（HTTP 200）を返した後，本文の途中で接続を切るサーバー
+      const { createServer } = await import('node:http');
+      const server = createServer((_req, res) => {
+        res.writeHead(200, { 'Content-Length': '100' });
+        res.write('partial', () => res.socket?.destroy());
+      });
+      await new Promise<void>((resolve) =>
+        server.listen(0, '127.0.0.1', resolve)
+      );
+      const address = server.address();
+      const port = typeof address === 'object' && address ? address.port : 0;
+      const url = `http://127.0.0.1:${port}/partial`;
+
+      const res = await BytesData.fromURL(url);
+      await new Promise((resolve) => server.close(resolve));
+
+      expect(res).toMatchObject({
+        key: 'data.url.requestFailed',
+        arg: { url },
+      });
+    });
+  });
+
+  describe('通信の失敗の変換', () => {
+    const url = 'https://example.com/';
+    /** 例外を投げる通信の処理を変換したエラーのメッセージ */
+    const messageOf = async (error: unknown) => {
+      const converted = await safeRequest(url, async () => {
+        throw error;
+      });
+      return isError(converted) && converted.key === 'data.url.requestFailed'
+        ? converted.arg.message
+        : undefined;
+    };
+
+    test('入れ子の原因をメッセージに含める', async () => {
+      const error = new TypeError('fetch failed', {
+        cause: new Error('socket closed', { cause: new Error('timeout') }),
+      });
+      expect(await messageOf(error)).toBe(
+        'TypeError: fetch failed (cause: socket closed (cause: timeout))'
+      );
+    });
+
+    test('原因の AggregateError のエラーコードと個々の例外をメッセージに含める', async () => {
+      // localhost のように IPv4 と IPv6 の両方で接続に失敗した場合，原因のメッセージは空になる
+      const refused = (address: string) =>
+        Object.assign(new Error(`connect ECONNREFUSED ${address}`), {
+          code: 'ECONNREFUSED',
+        });
+      const aggregate = Object.assign(
+        new AggregateError([refused('::1:80'), refused('127.0.0.1:80')], ''),
+        { code: 'ECONNREFUSED' }
+      );
+      const message = await messageOf(
+        new TypeError('fetch failed', { cause: aggregate })
+      );
+      expect(message).toContain('ECONNREFUSED ::1:80');
+      expect(message).toContain('ECONNREFUSED 127.0.0.1:80');
+      expect(message).toMatch(
+        /^TypeError: fetch failed \(cause: \[ECONNREFUSED\]/
+      );
+    });
+
+    test('原因が循環していても止まる', async () => {
+      const error = new Error('outer');
+      error.cause = new Error('inner', { cause: error });
+      expect(await messageOf(error)).toBe(
+        'Error: outer (cause: inner (cause: ...))'
+      );
     });
   });
 }

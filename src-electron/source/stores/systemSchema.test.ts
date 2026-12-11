@@ -1,6 +1,6 @@
+import { assertOk } from 'app/test/util/assert';
 import { describe, expect, test } from 'vitest';
 import { MinecraftColors } from 'app/src-electron/schema/static';
-import { isError } from 'app/src-electron/util/error/error';
 import { SCHEMA_VERSION_KEY } from 'app/src-electron/util/versioning/versionedSchema';
 import { systemSettingsSchema } from './systemSchema';
 
@@ -63,7 +63,7 @@ describe('システム設定ファイルの変換', () => {
       { player: { groups: ['invalid'] }, [SCHEMA_VERSION_KEY]: 1 },
     ];
     for (const raw of malformed) {
-      expect(isError(systemSettingsSchema.migrate(raw))).toBe(false);
+      assertOk(systemSettingsSchema.migrate(raw));
     }
   });
 

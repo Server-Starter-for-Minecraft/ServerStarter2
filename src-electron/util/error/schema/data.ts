@@ -15,6 +15,13 @@ export type DataErrors = {
       statusText: string;
     }>;
 
+    // 通信そのものに失敗したときのエラー（接続できない・切断された・時間切れなど，応答が無い場合）
+    requestFailed: ErrorMessageContent<{
+      url: string;
+      // 失敗の内容（例外の型・メッセージ・原因）
+      message: string;
+    }>;
+
     // リクエストが多すぎたときのエラー
     tooManyRequest: ErrorMessageContent<{
       url: string;

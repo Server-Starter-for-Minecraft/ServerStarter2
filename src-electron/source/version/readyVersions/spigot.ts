@@ -443,7 +443,7 @@ if (import.meta.vitest) {
           outputPath,
           execRuntime
         );
-        expect(isError(res)).toBe(false);
+        assertOk(res);
         // 今回ビルドしたJarが設置されているはず
         expect(await getJarPath(outputPath).readText()).toBe('new jar');
       }
@@ -468,7 +468,7 @@ if (import.meta.vitest) {
           outputPath,
           execRuntime
         );
-        expect(isError(res)).toBe(false);
+        assertOk(res);
         expect(await getJarPath(outputPath).readText()).toBe('patched jar');
 
         // ビルドしたJarがキャッシュされ，別のサーバーの準備では再ビルドしない
@@ -478,7 +478,7 @@ if (import.meta.vitest) {
           otherOutputPath,
           execRuntime
         );
-        expect(isError(res2)).toBe(false);
+        assertOk(res2);
         expect(await getJarPath(otherOutputPath).readText()).toBe(
           'patched jar'
         );
