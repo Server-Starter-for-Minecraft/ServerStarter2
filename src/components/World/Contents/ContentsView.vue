@@ -21,8 +21,10 @@ import ViewStyleToggle from 'src/components/util/ViewStyleToggle.vue';
 import { ContentType, useContentActions } from './contentActions';
 import { filterContents } from './contentFilter';
 import { ContentPickOption, getImportActions } from './contentImport';
+import { excludeInstalled, removeContent } from './contentList';
 import ContentListItem from './ContentListItem.vue';
 import ContentsSectionHeader from './ContentsSectionHeader.vue';
+import FailedContentItem from './FailedContentItem.vue';
 import ItemCardView from './itemCardView.vue';
 
 type T = DatapackData | PluginData | ModData;
@@ -35,7 +37,7 @@ const prop = defineProps<Prop>();
 const sysStore = useSystemStore();
 const mainStore = useMainStore();
 const consoleStore = useConsoleStore();
-const { reloadContents, reloading } = useContentActions();
+const { addContent, reloadContents, reloading, failed } = useContentActions();
 const { t } = useI18n();
 
 /** 追加コンテンツの検索ワード */
@@ -97,6 +99,14 @@ function cachedContents(): CacheFileData<T>[] {
 const installedContents = computed(() =>
   filterContents(worldContents() ?? [], searchText.value)
 );
+/** 検索ワードで絞り込んだ、表示中のワールドで読み込みに失敗した追加コンテンツ */
+const failedContents = computed(() =>
+  filterContents(failed(prop.contentType), searchText.value)
+);
+/** 導入済みの区画に表示するコンテンツがあるか（読み込みに失敗したものを含む） */
+const hasInstalledItems = computed(
+  () => installedContents.value.length > 0 || failedContents.value.length > 0
+);
 /** 検索ワードで絞り込んだ、導入履歴のある未導入の追加コンテンツ */
 const newContents = computed(() =>
   filterContents(
@@ -112,11 +122,11 @@ watch(() => mainStore.selectedWorldID, reloadContents);
 
 /**
  * キャッシュされたコンテンツのうち、導入済みのコンテンツを除外した一覧
+ *
+ * 読み込みに失敗したコンテンツと同じ名前のものは、導入して上書きできるよう除外しない
  */
 function getNewContents(worldContents?: AllFileData<T>[]) {
-  return cachedContents().filter(
-    (c) => !worldContents?.some((wc) => fileDataKey(wc) === fileDataKey(c))
-  );
+  return excludeInstalled(cachedContents(), worldContents ?? []);
 }
 
 /**
@@ -177,10 +187,14 @@ function addContent2World(content: NewFileData<T>) {
     }
   }
   // ワールドを表示していない場合は導入しない（キャッシュにも追加しない）
-  const contents = worldContents();
-  if (contents === undefined) return;
-  contents.push(content);
-  cachedContents().push(NewFile2CacheFile());
+  if (worldContents() === undefined) return;
+  // 同名のコンテンツがある場合は，確認の後に置き換える（キャッシュも新しいものに置き換わる）
+  addContent(prop.contentType, content, () => {
+    const cached = cachedContents();
+    const cacheFile = NewFile2CacheFile();
+    removeContent(cached, cacheFile);
+    cached.push(cacheFile);
+  });
 }
 
 /**
@@ -314,13 +328,19 @@ async function openCacheFolder() {
           "
           @open-folder="openSavedFolder"
         />
-        <q-list v-if="installedContents.length > 0" separator>
+        <q-list v-if="hasInstalledItems" separator>
           <ContentListItem
             v-for="item in installedContents"
             :key="fileDataKey(item)"
             :content-type="contentType"
             :content="item"
             is-delete
+          />
+          <FailedContentItem
+            v-for="item in failedContents"
+            :key="fileDataKey(item)"
+            :content-type="contentType"
+            :content="item"
           />
         </q-list>
         <p v-else class="q-my-lg text-center text-h5" style="opacity: 0.6">
@@ -340,11 +360,26 @@ async function openCacheFolder() {
         :folder-label="$t('additionalContents.openSaveLocation', typeLabelArg)"
         @open-folder="openSavedFolder"
       />
-      <div v-if="installedContents.length > 0" class="row q-gutter-md q-pa-sm">
-        <div v-for="item in installedContents" :key="fileDataKey(item)">
-          <ItemCardView :content-type="contentType" is-delete :content="item" />
+      <template v-if="hasInstalledItems">
+        <div class="row q-gutter-md q-pa-sm">
+          <div v-for="item in installedContents" :key="fileDataKey(item)">
+            <ItemCardView
+              :content-type="contentType"
+              is-delete
+              :content="item"
+            />
+          </div>
         </div>
-      </div>
+        <!-- 読み込みに失敗したコンテンツはカードにできる情報が無いため、エラーの内容を読めるようリストで表示する -->
+        <q-list v-if="failedContents.length > 0" separator class="q-pa-sm">
+          <FailedContentItem
+            v-for="item in failedContents"
+            :key="fileDataKey(item)"
+            :content-type="contentType"
+            :content="item"
+          />
+        </q-list>
+      </template>
       <p v-else class="q-my-lg text-center text-h5" style="opacity: 0.6">
         {{
           searchText

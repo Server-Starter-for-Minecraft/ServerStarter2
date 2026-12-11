@@ -20,7 +20,10 @@ import { getSystemSettings, setSystemSettings } from '../source/stores/system';
 import { getGlobalIP, openBrowser, openFolder } from '../source/system/os';
 import { getStaticResoure } from '../source/system/resource';
 import { readyWindow } from '../source/system/window';
-import { getWorldContents } from '../source/world/contents';
+import {
+  deleteFailedWorldContent,
+  getWorldContents,
+} from '../source/world/contents';
 import { pickDialog } from '../source/world/dialog';
 import { validateNewWorldName } from '../source/world/name';
 import { getWorldPaths } from '../source/world/paths';
@@ -84,6 +87,7 @@ export const getBackListener = (
 
     GetWorldPaths: getWorldPaths,
     GetWorldContents: getWorldContents,
+    DeleteFailedWorldContent: deleteFailedWorldContent,
 
     GetPlayer: getPlayer,
     ResearchPlayer: researchPlayer,

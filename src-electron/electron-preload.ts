@@ -174,6 +174,7 @@ const api: FrontAPI = {
 
   invokeGetWorldPaths: invoke('GetWorldPaths'),
   invokeGetWorldContents: invoke('GetWorldContents'),
+  invokeDeleteFailedWorldContent: invoke('DeleteFailedWorldContent'),
 
   invokeGetPlayer: invoke('GetPlayer'),
   invokeResearchPlayer: invoke('ResearchPlayer'),

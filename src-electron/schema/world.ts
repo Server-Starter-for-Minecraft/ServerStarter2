@@ -12,6 +12,7 @@ import {
   AllFileData,
   CustomMapData,
   DatapackData,
+  FailedFileData,
   ModData,
   PluginData,
   WorldFileData,
@@ -91,6 +92,19 @@ export type WorldAdditional = {
 
   /** 導入済みMOD */
   mods: WorldFileData<ModData>[];
+};
+
+/** 読み込みに失敗した追加コンテンツ（種類ごと） */
+export type WorldFailedAdditional = {
+  [K in keyof WorldAdditional]: FailedFileData[];
+};
+
+/** ワールドの保存先から読み込んだ追加コンテンツ */
+export type WorldContents = {
+  /** 読み込めた追加コンテンツ */
+  additional: WorldAdditional;
+  /** 読み込みに失敗した追加コンテンツ */
+  failed: WorldFailedAdditional;
 };
 
 export interface World extends WorldBase {
