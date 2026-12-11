@@ -1,19 +1,17 @@
 # ビルドしたアプリを Playwright で操作する E2E テスト（e2e/README.md を参照）
 #
-# - smoke（PR ごと・マージキュー・main への push）: サーバーを起動しない代表経路。数分で終わる
+# - smoke（PR ごと・マージキュー）: サーバーを起動しない代表経路。数分で終わる
 # - full（マージキュー・定期実行）: 実際にサーバーを起動する。時間がかかるため，PR ごとにはマージ前の 1 回だけ実行する
-#   - PR のイベントでは何もせずに成功する（必須チェックの e2e-full を満たし，push ごとのチェックを速く保つ）
-#   - main への push では実行しない（マージキューで試験した「main ＋ PR」のコミットがそのまま main になるため）
+#   - PR のイベントでは何もせずに成功する（必須チェックの e2e-full を満たし，PR への push ごとのチェックを速く保つ）
 #   - 定期実行では，PR が無い期間の外部の配布物の変化（新しいビルドの公開など）を検知する。
 #     あわせて，サーバーの jar・Java ランタイムのキャッシュを既定のブランチに保存する
 #     （マージキューの一時的なブランチで作ったキャッシュは，次のマージキューから使えないため）
+# - main への push では smoke・full とも実行しない（マージキューで試験した「main ＋ PR」のコミットがそのまま main になるため）
 name: E2E
 
 on:
   pull_request:
   merge_group:
-  push:
-    branches: [main]
   schedule:
     # 毎週月曜 9:17 (JST)。キャッシュのキーの週（ISO 週，UTC）が切り替わった直後に，その週のキャッシュを作る
     # （定期実行が遅れたり実行されなかったりしやすい毎時 0 分を避ける）
@@ -29,7 +27,7 @@ on:
 permissions:
   contents: read
 
-# 定期実行は main への push と別のグループにする（同じグループでは，待機中の定期実行が後の push に取り消され，
+# 定期実行は main での手動実行と別のグループにする（同じグループでは，待機中の定期実行が後の手動実行に取り消され，
 # その週の検知とキャッシュの保存が行われなくなるため）
 concurrency:
   group: e2e-${{ github.event_name == 'schedule' && 'schedule' || github.event.pull_request.number || github.ref }}
@@ -43,7 +41,6 @@ jobs:
   e2e-smoke:
     if: >-
       github.event_name == 'pull_request' ||
-      github.event_name == 'push' ||
       github.event_name == 'merge_group' ||
       (github.event_name == 'workflow_dispatch' && inputs.suite == 'smoke')
     runs-on: windows-latest
@@ -118,7 +115,7 @@ jobs:
           retention-days: 7
 
   # マージキューの必須チェック（分割したジョブの結果をまとめる）
-  # PR・main への push のイベントでは分割したジョブが実行されない（skipped）ため，そのまま成功する
+  # PR のイベントでは分割したジョブが実行されない（skipped）ため，そのまま成功する
   e2e-full:
     needs: e2e-full-shard
     if: always()
