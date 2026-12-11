@@ -1,6 +1,7 @@
 import { GroupProgressor } from 'app/src-electron/common/progress';
 import { Failable } from 'app/src-electron/schema/error';
 import { isError, isValid } from 'app/src-electron/util/error/error';
+import { ignoreError } from 'app/src-electron/util/error/ignore';
 import { InfinitMap } from 'app/src-electron/util/helper/infinitMap';
 import { PromiseSpooler } from 'app/src-electron/util/promise/spool';
 import { JsonSourceHandler } from 'app/src-electron/util/wrapper/jsonFile';
@@ -11,9 +12,11 @@ import {
 } from '../../../schema/runtime';
 import { UnknownVersion, Version } from '../../../schema/version';
 import { Path } from '../../../util/binary/path';
+import { sourceLoggers } from '../../sourceLogger';
 import { getLog4jArg, saveLog4JPatch } from './utils/log4j';
 import {
   generateVersionJsonHandler,
+  readVersionJsonSchemaVersion,
   replaceEmbedArgs,
   VersionJson,
 } from './utils/versionJson';
@@ -129,13 +132,26 @@ export abstract class ReadyVersion<
         this.serverID
       );
 
-      if (isError(await this.handler.read())) {
+      const current = await this.handler.read();
+      if (isError(current) || (await this.needsRegenerateVersionJson())) {
         // `version.json`のオブジェクトを生成
         const verJson = await this.generateVersionJson(progress);
-        if (isError(verJson)) return verJson;
-
-        const res = await this.handler.write(verJson);
-        if (isError(res)) return res;
+        if (isValid(verJson)) {
+          const res = await this.handler.write(verJson);
+          if (isError(res)) return res;
+        } else if (isError(current)) {
+          return verJson;
+        } else {
+          // 作り直しにはネットワークを使うため，オフラインでは失敗しうる。
+          // 以前の指定のまま起動し，次回の起動で改めて作り直す
+          // （以前の指定は起動に必要な Java を満たさないことがあり，起動の失敗を調べられるよう記録する）
+          sourceLoggers()
+            .version.regenerateVersionJson({
+              type: this._version.type,
+              serverID: this.serverID,
+            })
+            .warn(verJson);
+        }
       }
     }
 
@@ -199,7 +215,7 @@ export abstract class ReadyVersion<
 
     // Log4J対応
     const log4JPatchPath = await saveLog4JPatch(
-      this._version.id,
+      this._version,
       this.cachePath,
       progress
     )();
@@ -247,6 +263,35 @@ export abstract class ReadyVersion<
   protected abstract generateVersionJson(
     progress?: GroupProgressor
   ): Promise<Failable<VersionJson>>;
+
+  /**
+   * 作成済みの`version.json`を作り直す必要があるかを判定する
+   *
+   * スキーマの移行（データの変換）では直せない内容（Jar の解析や配布元の情報が必要なもの）を直すために，サーバーの種類ごとに上書きする
+   *
+   * @returns 作り直す場合は`true`（既定では作り直さない）
+   */
+  protected async needsRegenerateVersionJson(): Promise<boolean> {
+    return false;
+  }
+
+  /**
+   * 作成済みの`version.json`のスキーマの版が，指定した版より古いかを判定する
+   *
+   * @param version 比較するスキーマの版
+   * @returns 古い場合は`true`（読み込めない場合は`false`）
+   */
+  protected async isVersionJsonOlderThan(version: number): Promise<boolean> {
+    const stored = await readVersionJsonSchemaVersion(this.cachePath);
+    if (isError(stored)) {
+      ignoreError(
+        stored,
+        '読み込めない version.json は，読み込みの失敗として作り直される'
+      );
+      return false;
+    }
+    return stored < version;
+  }
 
   /**
    * キャッシュされたJarを生成する
@@ -304,7 +349,7 @@ export abstract class ReadyVersion<
     return {
       runtime: runtime,
       getCommand: (option: { jvmArgs: string[] }) => {
-        const log4jArg = getLog4jArg(this._version.id);
+        const log4jArg = getLog4jArg(this._version);
         return replaceEmbedArgs(verJson.arguments, {
           JAR_PATH: [getJarPath(targetPath).path],
           JVM_ARGUMENT: option.jvmArgs,
@@ -329,7 +374,7 @@ export abstract class RemoveVersion<
     const paths = [getJarPath(targetPath)];
 
     // Log4J対応（対象ファイル名取得のみのため，`saveLog4JPatch()`にprogressは設定しない）
-    const log4JPatchPath = await saveLog4JPatch(this._version.id, targetPath)();
+    const log4JPatchPath = await saveLog4JPatch(this._version, targetPath)();
     if (isValid(log4JPatchPath) && log4JPatchPath !== null) {
       paths.push(log4JPatchPath);
     }

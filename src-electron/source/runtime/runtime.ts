@@ -34,6 +34,17 @@ const runtimeSpoolers = InfinitMap.primitiveKeyWeakValue(
   (_key: string) => new PromiseSpooler()
 );
 
+/**
+ * universal（Java のバージョンでの指定）から実体のランタイムを選ぶ方法の版
+ *
+ * 選んだランタイムはメタファイルに記録して次回以降も使うため，選び方（`getUniversalConfig`）を変えた場合は版を上げて，
+ * 以前の選び方で記録したメタを選び直させる
+ *
+ * - 0（記録なし）: 指定以下で最も近いランタイムを選ぶ
+ * - 1: 指定以上で最も近いランタイムを選ぶ（指定より古い Java で起動して失敗しないようにする）
+ */
+const UNIVERSAL_SELECTION_VERSION = 1;
+
 export class RuntimeContainer {
   private metaDirPath: Path;
   private binDirPath: Path;
@@ -123,13 +134,19 @@ export class RuntimeContainer {
     useJavaw: boolean,
     progress?: GroupProgressor
   ): Promise<Failable<Path>> {
-    // すでにインストール済み
+    // すでにインストール済み（universal は，現在の選び方で選んだランタイムのみ使う）
     const current = await this.checkExists(metaPath, useJavaw);
-    if (isValid(current)) return current;
-    ignoreError(
-      current,
-      'インストールされていない場合は，これからインストールする'
-    );
+    if (isError(current)) {
+      ignoreError(
+        current,
+        'インストールされていない場合は，これからインストールする'
+      );
+    } else if (
+      runtime.type !== 'universal' ||
+      (current.meta.selectionVersion ?? 0) >= UNIVERSAL_SELECTION_VERSION
+    ) {
+      return current.path;
+    }
 
     // universalの場合はそれに対応するほかのランタイムをインストール
     const mcRuntimeManifest = await this.installerMap.minecraft.getCache();
@@ -185,11 +202,16 @@ export class RuntimeContainer {
     );
     if (isError(refInstallResult)) return refInstallResult;
 
-    // 参照しているメタファイルの内容をコピー
-    const copied = await this.metaPath(refRuntime, osPlatform).copyTo(
-      this.metaPath(runtime, osPlatform)
+    // 参照しているメタファイルの内容に，選び方の版を付けて記録する
+    const refMeta = await this.metaPath(refRuntime, osPlatform).readJson(
+      RuntimeMeta
     );
-    if (isError(copied)) return copied;
+    if (isError(refMeta)) return refMeta;
+    const written = await this.metaPath(runtime, osPlatform).writeJson({
+      ...refMeta,
+      selectionVersion: UNIVERSAL_SELECTION_VERSION,
+    } satisfies RuntimeMeta);
+    if (isError(written)) return written;
 
     return refInstallResult;
   }
@@ -224,10 +246,15 @@ export class RuntimeContainer {
     return metapath.remove();
   }
 
+  /**
+   * メタファイルが指すランタイムが導入済みかを確かめる
+   *
+   * @returns 導入済みの場合は実行パスとメタファイルの内容（未導入・壊れている場合はエラー）
+   */
   private async checkExists(
     metapath: Path,
     useJavaw: boolean
-  ): Promise<Failable<Path>> {
+  ): Promise<Failable<{ path: Path; meta: RuntimeMeta }>> {
     if (!(await metapath.exists())) {
       return errorMessage.data.path.notFound({
         type: 'file',
@@ -254,7 +281,7 @@ export class RuntimeContainer {
       });
     }
 
-    return binPath;
+    return { path: binPath, meta: metaJson };
   }
 
   private metaPath(runtime: Runtime, osPlatform: OsPlatform): Path {

@@ -15,9 +15,12 @@ import { runtimeLoggers } from './base';
 const logger = runtimeLoggers().univConfig();
 
 // betaとgammaはメジャーバージョンが共に17のため，より新しいgammaを優先する
+// minecraft-java-exe（Windows のみ，バージョン 14）はランチャー用の実行ファイル（MinecraftJava.exe）のみを含み，
+// java.exe を含まないため，サーバーの起動には使えない
 const EXCLUDE_COMPONENTS = [
   'java-runtime-beta',
   'java-runtime-gamma-snapshot',
+  'minecraft-java-exe',
 ] as const;
 const McTargetComponent = z.string();
 type McTargetComponent = z.infer<typeof McTargetComponent>;
@@ -64,34 +67,43 @@ function getConvertersJdk2Component(
 }
 
 /**
- * 指定されたバージョンが存在しない場合に、利用可能な最も近い（小さい側の）バージョンを取得する
+ * 指定した Java のバージョンを満たすランタイムのうち，最も近い（古い）もののコンポーネント名を返す
+ *
+ * 指定より古いランタイムを選ぶと起動できないため，指定のバージョンが配布されていない場合は新しい側を選ぶ
+ * （Java は古いバージョン向けのクラスも実行できる）。
+ * 指定を満たすランタイムが無い場合や，バージョンの指定が無い場合は，最も新しいランタイムを選ぶ
+ *
+ * @param availableVersions Java のメジャーバージョンとコンポーネント名の対応
+ * @param targetVersion 必要な Java のメジャーバージョン
+ * @returns コンポーネント名（ランタイムが 1 つも無い場合は undefined）
  */
-function findNearestLowerVersion(
+function selectRuntimeComponent(
   availableVersions: McRuntimeComponent | undefined,
-  targetVersion: number
+  targetVersion: number | undefined
 ): McTargetComponent | undefined {
   if (!availableVersions) return undefined;
 
-  // 降順でソート
-  const sortedVersions = toEntries(availableVersions).sort(
-    (a, b) => b[0] - a[0]
+  // 昇順でソート（オブジェクトのキーは文字列のため，数値に直して比べる）
+  const sortedVersions = toEntries(availableVersions)
+    .map(([version, component]): [number, McTargetComponent] => [
+      Number(version),
+      component,
+    ])
+    .sort((a, b) => a[0] - b[0]);
+  const latest = sortedVersions.at(-1)?.[1];
+
+  if (targetVersion === undefined) return latest;
+  const satisfying = sortedVersions.find(
+    ([version]) => version >= targetVersion
   );
-
-  // 指定されたバージョン以下で最も大きいバージョンを探す
-  for (const version of sortedVersions) {
-    if (version[0] <= targetVersion) {
-      return version[1];
-    }
-  }
-
-  // 指定されたバージョンより小さいものがない場合は undefined を返す
-  return undefined;
+  return satisfying?.[1] ?? latest;
 }
 
 /**
  * Java17のような一般バージョン番号から「'java-runtime-gamma'」のようなコンポーネント名を返す
  *
- * `majorVersion`が指定されていない場合は、最新のランタイムを返す
+ * 指定したバージョン以上で最も近いランタイムを返す。
+ * `majorVersion`が指定されていない場合や，指定を満たすランタイムが無い場合は、最新のランタイムを返す
  *
  * TODO: OuterResourceからの取得に差替える
  * TODO: MinecraftランタイムからCorrettoに差替える（フォールバックにする？）
@@ -103,11 +115,9 @@ export async function getUniversalConfig(
 ): Promise<Failable<Exclude<Runtime, UniversalRuntime>>> {
   const converters = getConvertersJdk2Component(mcRuntimeManifest);
 
-  // versionがconvertersに存在しない場合は小さい側の直近のバージョンを表示する
-  // majorVersionが指定されていない場合は最新のバージョンを表示する
-  const runtimeComponentName = findNearestLowerVersion(
+  const runtimeComponentName = selectRuntimeComponent(
     converters[osPlatform],
-    majorVersion ?? 10 ** 3
+    majorVersion
   );
   if (runtimeComponentName) {
     const parsedComponentName = JavaComponent.safeParse(runtimeComponentName);
@@ -142,6 +152,66 @@ if (import.meta.vitest) {
   const assertions = await import('app/test/util/assert');
   const assertOk: typeof assertions.assertOk = assertions.assertOk;
 
+  describe('selectRuntimeComponent', () => {
+    const available = {
+      8: 'jre-legacy',
+      17: 'java-runtime-gamma',
+      21: 'java-runtime-delta',
+    };
+
+    test('指定したバージョンのランタイムを選ぶ', () => {
+      expect(selectRuntimeComponent(available, 17)).toBe('java-runtime-gamma');
+    });
+
+    test('指定したバージョンが無い場合は，指定以上で最も近いランタイムを選ぶ', () => {
+      // 古い側（Java 8）を選ぶと，Java 11 を必要とするサーバーが起動できない
+      expect(selectRuntimeComponent(available, 11)).toBe('java-runtime-gamma');
+      expect(selectRuntimeComponent(available, 18)).toBe('java-runtime-delta');
+    });
+
+    test('指定を満たすランタイムが無い場合は，最も新しいランタイムを選ぶ', () => {
+      expect(selectRuntimeComponent(available, 25)).toBe('java-runtime-delta');
+    });
+
+    test('バージョンの指定が無い場合は，最も新しいランタイムを選ぶ', () => {
+      expect(selectRuntimeComponent(available, undefined)).toBe(
+        'java-runtime-delta'
+      );
+    });
+  });
+
+  describe('getConvertersJdk2Component', () => {
+    /** 指定したバージョン名のコンポーネントを 1 つ持つ，マニフェストの項目 */
+    const entry = (name: string) => [
+      {
+        availability: { group: 0, progress: 0 },
+        manifest: { sha1: '', size: 0, url: 'https://example.com' },
+        version: { name, released: '2021-01-01T00:00:00+00:00' },
+      },
+    ];
+
+    test('java.exe を含まない minecraft-java-exe は候補にせず，Java 11 の指定では Java 16 のランタイムを選ぶ', () => {
+      const manifest = McRuntimeManifest.parse({
+        linux: {},
+        'mac-os': {},
+        'mac-os-arm64': {},
+        'windows-arm64': {},
+        'windows-x64': {
+          'jre-legacy': entry('8u51'),
+          'java-runtime-alpha': entry('16.0.1.9.1'),
+          'java-runtime-gamma': entry('17.0.21.1-1'),
+          'minecraft-java-exe': entry('14'),
+        },
+      });
+
+      const converters = getConvertersJdk2Component(manifest);
+
+      expect(selectRuntimeComponent(converters['windows-x64'], 11)).toBe(
+        'java-runtime-alpha'
+      );
+    });
+  });
+
   describe('getUniversalConfig', { tags: ['network'] }, async () => {
     const { BytesData } = await import('../../util/binary/bytesData');
     const { isError } = await import('../../util/error/error');
@@ -172,6 +242,7 @@ if (import.meta.vitest) {
         type: 'minecraft',
         version: 'java-runtime-gamma',
       });
+      
       // get Java21 (Converted from Java23)
       const runtime2 = await getUniversalConfig(
         'windows-x64',

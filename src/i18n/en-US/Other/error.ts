@@ -98,6 +98,10 @@ export const enUSError: MessageSchema['error'] = {
           title: 'Improper Mod file is selected',
           desc: 'Please check {path}',
         },
+        invalidServerJar: {
+          title: 'Could not read the Java version required to start the server',
+          desc: 'Please check {path}',
+        },
         invalidCustomMap: {
           title: 'Improper custom map is select',
           desc: 'Please check {path}',

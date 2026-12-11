@@ -93,15 +93,8 @@ export interface KnownIssue {
  * 不具合を修正したら，環境変数 `E2E_INCLUDE_KNOWN_ISSUES=1` で外した組み合わせも起動して直ったことを確かめ，ここから外す
  */
 export const KNOWN_ISSUES: readonly KnownIssue[] = checkKnownIssues([
-  // Log4Shell 対策の設定で，起動の途中からコンソールに出力されなくなる
-  { version: '1.16.5', type: 'spigot', issue: 346 },
-  // Log4Shell 対策の設定で，起動の途中で止まる
-  { version: '1.12.2', type: 'mohistmc', issue: 346 },
-  // Java 8 で起動され，起動しない（Java 17 が必要）
+  // MohistMC 側の不具合で，初回の起動（ライブラリの導入と同じ起動）では Guava の版の競合で起動できない（2 回目以降は起動できる。ビルド 362 で確認）
   { version: '1.16.5', type: 'mohistmc', issue: 348 },
-  // `--nogui` を認識せず，起動直後に停止する
-  { version: '1.12.2', type: 'spigot', issue: 347 },
-  { version: '1.12.2', type: 'papermc', issue: 347 },
 ]);
 
 /** 既知の不具合の組み合わせも起動するか（不具合の修正を確かめるときに使う） */

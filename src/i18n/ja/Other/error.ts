@@ -100,6 +100,11 @@ export const jaError: ErrorTranslationTypes & ErrorDialogTitles = {
           title: '不適なModファイルが選択されました',
           desc: '{path}を確認してください',
         },
+        invalidServerJar: {
+          title:
+            'サーバーの起動に必要な Java のバージョンを読み取れませんでした',
+          desc: '{path}を確認してください',
+        },
         invalidCustomMap: {
           title: '不適なカスタムマップが選択されました',
           desc: '{path}を確認してください',
