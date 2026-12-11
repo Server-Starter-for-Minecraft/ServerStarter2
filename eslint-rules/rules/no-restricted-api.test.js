@@ -1,4 +1,4 @@
-import { E2E_RESTRICTED_APIS } from '../config.js';
+import { E2E_RESTRICTED_APIS, FRONTEND_RESTRICTED_APIS } from '../config.js';
 import { createRuleTester } from '../utils/ruleTester.js';
 import rule from './no-restricted-api.js';
 
@@ -45,5 +45,28 @@ ruleTester.run('no-restricted-api', rule, {
       // 結果を使わない変数に代入しても検出する
       `${declarePage} const unused = page.waitForTimeout(1000);`,
     ].map((code) => ({ code, options, errors: [{ messageId: 'restricted' }] })),
+  ],
+});
+
+// フロントエンドで禁止する API（実際の quasar の型定義を解決して判定する。依存の更新で宣言元が変わった場合もここで失敗する）
+const frontendOptions = [{ apis: FRONTEND_RESTRICTED_APIS }];
+ruleTester.run('no-restricted-api（フロントエンド）', rule, {
+  valid: [
+    // 自作の同名の関数は報告しない
+    {
+      code: "function getCssVar(name: string) { return name; } getCssVar('primary');",
+      options: frontendOptions,
+    },
+  ],
+  invalid: [
+    ...[
+      "import { getCssVar } from 'quasar'; getCssVar('primary');",
+      "import { getCssVar as cssVar } from 'quasar'; cssVar('primary');",
+      "import { colors } from 'quasar'; colors.getPaletteColor('primary');",
+    ].map((code) => ({
+      code,
+      options: frontendOptions,
+      errors: [{ messageId: 'restricted' }],
+    })),
   ],
 });
