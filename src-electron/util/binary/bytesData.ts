@@ -3,7 +3,6 @@ import { promises } from 'fs';
 import prismarineNbt from 'prismarine-nbt';
 import { z } from 'zod';
 import { ImageURI } from 'app/src-electron/schema/brands';
-import { ErrorMessage } from 'app/src-electron/schema/error';
 import { isError, isValid } from 'app/src-electron/util/error/error';
 import { electron } from '../electron/runtime';
 import { errorMessage } from '../error/construct';
@@ -16,13 +15,78 @@ import { Path } from './path';
 const loggers = () => utilLoggers().BytesData;
 
 /**
+ * 通信の処理を実行し，例外を，どの URL への通信がなぜ失敗したかが分かるエラーにして返す
+ *
+ * fetch は通信の失敗を `fetch failed` などとだけ伝え，接続の拒否・切断・時間切れなどの理由を `cause` に持つ。
+ * safeExecAsync で変換すると `cause` が失われ，失敗の理由を区別できないため，例外を直接受け取って変換する（#352）
+ *
+ * @param url 通信先の URL
+ * @param operation 通信の処理（fetch・応答の本文の受信）
+ * @returns 処理の結果（例外が投げられた場合は data.url.requestFailed）
+ */
+async function safeRequest<T>(
+  url: string,
+  operation: () => Promise<T>
+): Promise<Failable<T>> {
+  try {
+    return await operation();
+  } catch (e) {
+    return errorMessage.data.url.requestFailed({
+      url,
+      message:
+        e instanceof Error
+          ? `${e.constructor.name}: ${describeRequestError(e)}`
+          : `${typeof e}: ${String(e)}`,
+    });
+  }
+}
+
+/**
+ * 通信の例外の内容を，原因（`cause`）を含めて文字列にする
+ *
+ * IPv4 と IPv6 の両方で接続を試みた場合の原因は `AggregateError` になり，メッセージは空で，
+ * 理由はエラーコード（`code`）と個々の例外（`errors`）にのみ入るため，それらも含める。
+ * 通信の例外の原因は Error であるため，Error 以外の原因はたどらない
+ *
+ * @param error 例外
+ * @param visited 今たどっている経路の例外（原因が循環している場合に止めるため）
+ * @returns `メッセージ [コード] (cause: 原因のメッセージ)` の形の文字列
+ */
+function describeRequestError(
+  error: Error,
+  visited: Set<Error> = new Set()
+): string {
+  visited.add(error);
+  const describe = (e: Error) =>
+    visited.has(e) ? '...' : describeRequestError(e, visited);
+
+  const code =
+    'code' in error && typeof error.code === 'string' ? error.code : undefined;
+  let message = [error.message, code === undefined ? '' : `[${code}]`]
+    .filter((m) => m !== '')
+    .join(' ');
+  if (error instanceof AggregateError) {
+    const errors = error.errors.filter((e) => e instanceof Error);
+    if (errors.length > 0) {
+      message += ` (errors: ${errors.map(describe).join(', ')})`;
+    }
+  }
+  if (error.cause instanceof Error) {
+    message += ` (cause: ${describe(error.cause)})`;
+  }
+  // 循環ではなく，同じ例外が別の経路（errors と cause など）に現れた場合は省略しない
+  visited.delete(error);
+  return message;
+}
+
+/**
  * Electron上ではChromiumのネットワークスタック(net.fetch)を使用する
  * (ホストごとの同時接続数制限やシステムのプロキシ設定が適用される)
  * テスト環境などElectron外で実行される場合は標準のfetchを使用する
  */
 const fetchURL = async (url: string, init?: RequestInit) =>
-  // 通信の失敗（例外）は Failable に変換する
-  safeExecAsync(async () =>
+  // 通信の失敗（例外）は，URL と原因を含むエラーに変換する
+  safeRequest(url, async () =>
     electron ? electron.net.fetch(url, init) : fetch(url, init)
   );
 
@@ -32,23 +96,6 @@ export type Hash = {
 };
 
 /** BlobやFile等のBytesデータのクラス */
-/**
- * URL からの取得の失敗を，どの URL への通信が失敗したかが分かるエラーにする
- *
- * @param url 取得しようとした URL
- * @param error 通信の失敗を表すエラー（例外は system.runtime に変換されるが，型からは保証されないため，それ以外のエラーはキーを残す）
- * @returns URL と失敗の内容を含むエラー
- */
-function requestFailed(url: string, error: ErrorMessage) {
-  return errorMessage.data.url.requestFailed({
-    url,
-    message:
-      error.key === 'system.runtime'
-        ? `${error.arg.type}: ${error.arg.message}`
-        : error.key,
-  });
-}
-
 export class BytesData {
   data: Buffer;
   private constructor(data: Buffer) {
@@ -67,7 +114,7 @@ export class BytesData {
     const res = await fetchURL(url, { headers });
     if (isError(res)) {
       logger.error(res);
-      return requestFailed(url, res);
+      return res;
     }
     if (res.status !== 200) {
       logger.error({ status: res.status, statusText: res.statusText });
@@ -77,13 +124,13 @@ export class BytesData {
         statusText: res.statusText,
       });
     }
-    const buffer = await safeExecAsync(async () =>
+    // 応答の本文の受信の途中で通信が切れた場合も，どの URL かと原因を残す
+    const buffer = await safeRequest(url, async () =>
       Buffer.from(await res.arrayBuffer())
     );
     if (isError(buffer)) {
       logger.error(buffer);
-      // 応答の本文の受信の途中で通信が切れた場合も，どの URL かを残す
-      return requestFailed(url, buffer);
+      return buffer;
     }
     const result = new BytesData(buffer);
 
@@ -548,6 +595,56 @@ if (import.meta.vitest) {
         key: 'data.url.requestFailed',
         arg: { url },
       });
+    });
+  });
+
+  describe('通信の失敗の変換', () => {
+    const url = 'https://example.com/';
+    /** 例外を投げる通信の処理を変換したエラーのメッセージ */
+    const messageOf = async (error: unknown) => {
+      const converted = await safeRequest(url, async () => {
+        throw error;
+      });
+      return isError(converted) && converted.key === 'data.url.requestFailed'
+        ? converted.arg.message
+        : undefined;
+    };
+
+    test('入れ子の原因をメッセージに含める', async () => {
+      const error = new TypeError('fetch failed', {
+        cause: new Error('socket closed', { cause: new Error('timeout') }),
+      });
+      expect(await messageOf(error)).toBe(
+        'TypeError: fetch failed (cause: socket closed (cause: timeout))'
+      );
+    });
+
+    test('原因の AggregateError のエラーコードと個々の例外をメッセージに含める', async () => {
+      // localhost のように IPv4 と IPv6 の両方で接続に失敗した場合，原因のメッセージは空になる
+      const refused = (address: string) =>
+        Object.assign(new Error(`connect ECONNREFUSED ${address}`), {
+          code: 'ECONNREFUSED',
+        });
+      const aggregate = Object.assign(
+        new AggregateError([refused('::1:80'), refused('127.0.0.1:80')], ''),
+        { code: 'ECONNREFUSED' }
+      );
+      const message = await messageOf(
+        new TypeError('fetch failed', { cause: aggregate })
+      );
+      expect(message).toContain('ECONNREFUSED ::1:80');
+      expect(message).toContain('ECONNREFUSED 127.0.0.1:80');
+      expect(message).toMatch(
+        /^TypeError: fetch failed \(cause: \[ECONNREFUSED\]/
+      );
+    });
+
+    test('原因が循環していても止まる', async () => {
+      const error = new Error('outer');
+      error.cause = new Error('inner', { cause: error });
+      expect(await messageOf(error)).toBe(
+        'Error: outer (cause: inner (cause: ...))'
+      );
     });
   });
 }
