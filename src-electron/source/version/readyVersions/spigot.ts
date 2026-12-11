@@ -11,7 +11,12 @@ import { isError } from 'app/src-electron/util/error/error';
 import { ignoreError } from 'app/src-electron/util/error/ignore';
 import { JsonSourceHandler } from 'app/src-electron/util/wrapper/jsonFile';
 import { ExecRuntime, getJarPath, ReadyVersion, RemoveVersion } from './base';
-import { javaEncodingToUtf8, VersionJson } from './utils/versionJson';
+import {
+  getVersionJsonPath,
+  javaEncodingToUtf8,
+  REQUIRED_JAVA_SCHEMA_VERSION,
+  VersionJson,
+} from './utils/versionJson';
 import { getVanillaVersionJson } from './vanilla';
 
 // 各バージョンの情報を取得する
@@ -76,11 +81,20 @@ export class ReadySpigotVersion extends ReadyVersion<SpigotVersion> {
       url: SPIGOT_BUILDTOOL_URL,
     };
     returnVerJson.javaVersion = {
+      // 配布元は対応する Java の範囲を [最低限, 上限] のクラスファイルのバージョンで返すため，最低限のバージョンを指定する
+      // （共通のランタイムの指定（universal）は，指定以上で最も近いランタイムを選ぶ）
       // Class File Version -> JDK major version
-      majorVersion: spigotVerInfo.javaVersions[1] - 44,
+      majorVersion: spigotVerInfo.javaVersions[0] - 44,
     };
     p?.delete();
     return returnVerJson;
+  }
+
+  /**
+   * 作成済みの `version.json`（スキーマの版 1 より前）は，Java の上限のバージョンを指定しているため作り直す
+   */
+  protected async needsRegenerateVersionJson(): Promise<boolean> {
+    return this.isVersionJsonOlderThan(REQUIRED_JAVA_SCHEMA_VERSION);
   }
 
   protected async generateCachedJar(
@@ -333,7 +347,7 @@ if (import.meta.vitest) {
       expect(res.getCommand({ jvmArgs: ['replaceArg'] })[0]).toBe('replaceArg');
       expect(res.runtime).toMatchObject({
         type: 'universal',
-        majorVersion: 18,
+        majorVersion: 17,
       });
 
       // 指定したバージョンをビルドするよう，適切なランタイムでBuildToolsが実行されている
@@ -342,7 +356,7 @@ if (import.meta.vitest) {
         expect.objectContaining({
           runtime: {
             type: 'universal',
-            majorVersion: 18,
+            majorVersion: 17,
           },
         })
       );
@@ -360,6 +374,31 @@ if (import.meta.vitest) {
       // 削除後の状態を確認
       expect(await getJarPath(outputPath).exists()).toBe(false);
       expect(cachePath && (await getJarPath(cachePath).exists())).toBe(true);
+    });
+
+    test('Java の上限を指定していた以前の version.json は，最低限の Java を指定して作り直す', async () => {
+      const outputPath = serverFolder.child(`${ver19.id}-old-cache`);
+      const readyOperator = new ReadySpigotVersion(ver19, cacheFolder);
+      const cachePath = readyOperator.cachePath;
+      await cachePath.remove();
+
+      // 以前のバージョンで作成したキャッシュ（スキーマの版を記録する前の version.json と，ビルド済みの Jar）
+      await getVersionJsonPath(cachePath).writeJson({
+        download: { url: SPIGOT_BUILDTOOL_URL },
+        javaVersion: { majorVersion: 18 },
+        arguments: [{ embed: 'JVM_ARGUMENT' }, '-jar', { embed: 'JAR_PATH' }],
+      });
+      await getJarPath(cachePath).writeText('built jar');
+
+      const execRuntime = vi.fn<ExecRuntime>(async () => {});
+      const res = await readyOperator.completeReady4VersionFiles(
+        outputPath,
+        execRuntime
+      );
+      assertOk(res);
+      expect(res.runtime).toEqual({ type: 'universal', majorVersion: 17 });
+      // ビルド済みの Jar はそのまま使う
+      expect(execRuntime).not.toHaveBeenCalled();
     });
 
     test(

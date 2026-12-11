@@ -4,6 +4,7 @@ import { CacheableAccessor } from '../cache';
 import { isError } from '../error/error';
 import { Failable } from '../error/failable';
 import { utilLoggers } from '../utilLogger';
+import { VersionedSchema } from '../versioning/versionedSchema';
 
 /**
  * JSON文字列を扱うクラス
@@ -23,8 +24,50 @@ export class JsonSourceHandler<T> {
     validator: z.ZodType<T>,
     options?: { encoding?: BufferEncoding }
   ) {
+    return JsonSourceHandler.create(path, validator, (value) => value, options);
+  }
+
+  /**
+   * スキーマのバージョンを管理するローカルの JSON を扱う
+   *
+   * 読み込み時は，古いバージョンの内容を最新のスキーマへ変換してから検証する。
+   * 書き込み時は，スキーマのバージョンを付与する
+   *
+   * @param path JSON のパス
+   * @param schema バージョンを管理するスキーマ
+   * @param options 読み書きの文字コード
+   */
+  static fromVersionedPath<T extends object>(
+    path: Path,
+    schema: VersionedSchema<T>,
+    options?: { encoding?: BufferEncoding }
+  ) {
+    return JsonSourceHandler.create(
+      path,
+      schema.toZod(),
+      (value) => schema.serialize(value),
+      options
+    );
+  }
+
+  /**
+   * `fromPath()` と `fromVersionedPath()` が共有する，JSON の読み書きの処理を作る
+   *
+   * 読み込みに失敗した場合は，スキーマの既定値（`{}` を検証した結果）があれば既定値を保存して返す
+   *
+   * @param path JSON のパス
+   * @param validator 読み込んだ内容を検証するスキーマ
+   * @param serialize 書き込む値を JSON に書き出す内容へ変換する
+   * @param options 読み書きの文字コード
+   */
+  private static create<T>(
+    path: Path,
+    validator: z.ZodType<T>,
+    serialize: (value: T) => unknown,
+    options?: { encoding?: BufferEncoding }
+  ) {
     const setter = async (value: T): Promise<Failable<void>> => {
-      return path.writeJson(value, options?.encoding);
+      return path.writeJson(serialize(value), options?.encoding);
     };
 
     const getter = async (): Promise<Failable<T>> => {
@@ -95,5 +138,48 @@ if (import.meta.vitest) {
     const readTxt = await jsonPath.readText();
     assertOk(readTxt);
     expect(readTxt).toBe('{"a":2,"b":"world"}');
+  });
+
+  describe('スキーマのバージョンを管理する JSON', async () => {
+    const { Path } = await import('../binary/path');
+    const workPath = new Path(__dirname).child('work', 'jsonFile-versioned');
+    await workPath.emptyDir();
+
+    // バージョン0: { name }，バージョン1: { displayName }
+    const schema = new VersionedSchema(z.object({ displayName: z.string() }), [
+      ({ name, ...rest }) => ({ ...rest, displayName: name }),
+    ]);
+
+    test('古いバージョンの内容は，最新のスキーマに変換して読み込む', async () => {
+      const jsonPath = workPath.child('old.json');
+      await jsonPath.writeJson({ name: 'world' });
+
+      const content = await JsonSourceHandler.fromVersionedPath(
+        jsonPath,
+        schema
+      ).read();
+      expect(content).toEqual({ displayName: 'world' });
+    });
+
+    test('書き込むときは，スキーマのバージョンを付与する', async () => {
+      const jsonPath = workPath.child('new.json');
+      const handler = JsonSourceHandler.fromVersionedPath(jsonPath, schema);
+      await handler.write({ displayName: 'world' });
+
+      const raw = await jsonPath.readJson(z.unknown());
+      expect(raw).toEqual({ displayName: 'world', schemaVersion: 1 });
+      expect(await handler.read()).toEqual({ displayName: 'world' });
+    });
+
+    test('最新のスキーマに合わない内容は，エラーになる', async () => {
+      const jsonPath = workPath.child('invalid.json');
+      await jsonPath.writeJson({ displayName: 1, schemaVersion: 1 });
+
+      const content = await JsonSourceHandler.fromVersionedPath(
+        jsonPath,
+        schema
+      ).read();
+      expect(isError(content)).toBe(true);
+    });
   });
 }
