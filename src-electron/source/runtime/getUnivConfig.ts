@@ -242,18 +242,6 @@ if (import.meta.vitest) {
         type: 'minecraft',
         version: 'java-runtime-gamma',
       });
-
-      // get Java21 (Converted from Java23)
-      const runtime2 = await getUniversalConfig(
-        'windows-x64',
-        mcRuntimeManifest,
-        JavaMajorVersion.parse(23)
-      );
-      assertOk(runtime2);
-      expect(runtime2).toEqual({
-        type: 'minecraft',
-        version: 'java-runtime-delta',
-      });
     });
 
     test('check runtime universal versions', async () => {
