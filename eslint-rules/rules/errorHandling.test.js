@@ -281,6 +281,15 @@ ruleTester.run('no-failable-cast', noFailableCast, {
     `${PRELUDE} type Lock = Promise<Failable<unknown>>; export class C { private lock: Lock | undefined; run() { this.lock = load(); } }`,
     // 添字の代入は要素の型で判定する（添字の変数の宣言は見ない）
     `${PRELUDE} export function f(m: Record<string, Failable<unknown>>, k: string) { m[k] = loadSync(); }`,
+    // interface の添字シグネチャ・setter の引数・計算プロパティの型注釈も代入先として見る
+    `${PRELUDE} interface Slots { [k: string]: Failable<unknown> } export function f(m: Slots, k: string) { m[k] = loadSync(); }`,
+    `${PRELUDE} class C { set v(x: Failable<unknown>) {} } export function f() { new C().v = loadSync(); }`,
+    `${PRELUDE} const key: 'v' = 'v'; export class C { [key]: Failable<unknown> = loadSync(); }`,
+    // 宣言の無いプロパティ（キーを列挙した Record）・型パラメータで具体化される要素（配列）は，オブジェクトの型注釈で判定する
+    `${PRELUDE} export function f(m: Record<'v' | 'w', Failable<unknown>>) { m['v'] = loadSync(); m.w = loadSync(); }`,
+    `${PRELUDE} export function f(m: Failable<unknown>[], i: number) { m[i] = loadSync(); }`,
+    // 数値の添字にも文字列の添字シグネチャが当てはまる
+    `${PRELUDE} interface Slots { [k: string]: Failable<unknown> } export function f(m: Slots) { m[0] = loadSync(); }`,
     // 型注釈の無い変数は値から型が推論されるため，エラーは消えない
     `${PRELUDE} export function f() { let x; x = loadSync(); return x; }`,
   ],
@@ -304,6 +313,27 @@ ruleTester.run('no-failable-cast', noFailableCast, {
     },
     {
       code: `${PRELUDE} export function f(m: Record<string, unknown>, k: string) { m[k] = loadSync(); }`,
+      errors: [{ messageId: 'widen' }],
+    },
+    // 添字の代入は，無関係なプロパティの型注釈ではなく代入先のプロパティの型注釈で判定する
+    {
+      code: `${PRELUDE} export function f(m: { v: unknown; other: Failable<number> }) { m['v'] = loadSync(); }`,
+      errors: [{ messageId: 'widen' }],
+    },
+    {
+      code: `${PRELUDE} interface Slots { [k: string]: unknown } export function f(m: Slots, k: string) { m[k] = loadSync(); }`,
+      errors: [{ messageId: 'widen' }],
+    },
+    {
+      code: `${PRELUDE} export function f(m: unknown[], i: number) { m[i] = loadSync(); }`,
+      errors: [{ messageId: 'widen' }],
+    },
+    {
+      code: `${PRELUDE} class C { set v(x: unknown) {} } export function f() { new C().v = loadSync(); }`,
+      errors: [{ messageId: 'widen' }],
+    },
+    {
+      code: `${PRELUDE} const key = 'v'; export class C { [key]: unknown = loadSync(); }`,
       errors: [{ messageId: 'widen' }],
     },
     {

@@ -2,6 +2,11 @@ import { Failable } from '../schema/error';
 import { errorMessage } from './error/construct';
 import { isError, isValid } from './error/error';
 
+/** 成否によらず，与えた Promise の完了を待つ Promise を返す */
+async function settled(promise: Promise<unknown>): Promise<void> {
+  await Promise.allSettled([promise]);
+}
+
 /**
  * 値を安全に読み書きするためのハンドラ
  *
@@ -11,7 +16,12 @@ import { isError, isValid } from './error/error';
 export class CacheableAccessor<T> {
   private getter: () => Promise<Failable<T>>;
   private setter: (value: T) => Promise<Failable<void>>;
-  /** 実行中の読み書きの完了（結果は読み書きを呼び出した側で扱うため，完了だけを待つ） */
+  /**
+   * 実行中の読み書きの完了（結果は読み書きを呼び出した側で扱うため，完了だけを待つ）
+   *
+   * 読み書きが reject しても未処理の reject にならないよう，成否によらず完了する Promise にする
+   * （reject は読み書きを呼び出した側へ `await` で伝わる）
+   */
   private lock: undefined | Promise<void>;
   private value: Failable<T>;
 
@@ -37,7 +47,7 @@ export class CacheableAccessor<T> {
     await this.lock;
     if (options.useCache && isValid(this.value)) return this.value;
     const getting = this.getter();
-    this.lock = getting.then(() => undefined);
+    this.lock = settled(getting);
     this.value = await getting;
     return this.value;
   }
@@ -55,7 +65,7 @@ export class CacheableAccessor<T> {
   async set(value: T): Promise<Failable<void>> {
     await this.lock;
     const setting = this.setter(value);
-    this.lock = setting.then(() => undefined);
+    this.lock = settled(setting);
     const written = await setting;
     if (isError(written)) {
       this.value = written;
@@ -95,6 +105,17 @@ if (import.meta.vitest) {
     expect(await accessor.set(2)).toBeUndefined();
     expect(await accessor.get()).toBe(2);
     expect(store.reads).toBe(0);
+  });
+
+  test('読み書きが reject しても，呼び出し元へ伝わり，次の読み書きは続けられる', async () => {
+    const accessor = new CacheableAccessor<number>(
+      async () => 1,
+      async () => Promise.reject(new Error('setter failed'))
+    );
+    await expect(accessor.set(2)).rejects.toThrow('setter failed');
+    // 完了を待つための Promise が未処理の reject にならない（なれば Vitest が失敗として報告する）
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(await accessor.get()).toBe(1);
   });
 
   test('書き込みに失敗した場合はエラーを返し，次の読み込みで書き込み先から読み直す', async () => {
