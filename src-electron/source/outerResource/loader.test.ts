@@ -1,3 +1,4 @@
+import { assertOk } from 'app/test/util/assert';
 import { LocalResponse, startLocalServer } from 'app/test/util/localServer';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { z } from 'zod';
@@ -130,7 +131,7 @@ describe('OuterResource', () => {
     routes['/base/v1/icons/a.png'] = { body: PNG, contentType: 'image/png' };
     // 同名のファイルがあるため，キャッシュのフォルダを作れない
     const blocker = newCacheDir();
-    expect(isValid(await blocker.writeText('not a directory'))).toBe(true);
+    assertOk(await blocker.writeText('not a directory'));
 
     const resource = new OuterResource(definition, {
       baseUrl: baseUrl(),

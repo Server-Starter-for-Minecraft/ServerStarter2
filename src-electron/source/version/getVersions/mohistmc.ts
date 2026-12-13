@@ -177,7 +177,7 @@ if (import.meta.vitest) {
       const jar = await BytesData.fromURL(targetVer.jar.url, hash);
 
       // Hashの検証まで含めて正常にデータがダウンロードできたことを確認
-      expect(isError(jar)).toBe(false);
+      assertOk(jar);
     }
   );
 }

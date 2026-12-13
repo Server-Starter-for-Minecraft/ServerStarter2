@@ -1,6 +1,7 @@
+import { assertOk } from 'app/test/util/assert';
 import { afterAll, beforeEach, describe, expect, test, vi } from 'vitest';
 import { Path } from '../binary/path';
-import { isError, isValid } from '../error/error';
+import { isError } from '../error/error';
 import { openFolder } from './shell';
 
 const { openPath } = vi.hoisted(() => ({
@@ -31,7 +32,7 @@ describe('openFolder', () => {
 
     const result = await openFolder(dir.path, false);
 
-    expect(isValid(result)).toBe(true);
+    assertOk(result);
     expect(openPath).toHaveBeenCalledWith(dir.path);
   });
 
@@ -47,7 +48,7 @@ describe('openFolder', () => {
 
     const result = await openFolder(dir.path, true);
 
-    expect(isValid(result)).toBe(true);
+    assertOk(result);
     expect(await dir.exists()).toBe(true);
     expect(openPath).toHaveBeenCalledWith(dir.path);
   });

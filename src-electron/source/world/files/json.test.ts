@@ -1,6 +1,6 @@
+import { assertOk } from 'app/test/util/assert';
 import { beforeAll, describe, expect, test } from 'vitest';
 import { Path } from 'app/src-electron/util/binary/path';
-import { isError } from 'app/src-electron/util/error/error';
 import { SCHEMA_VERSION_KEY } from 'app/src-electron/util/versioning/versionedSchema';
 import { serverJsonFile, WorldSettings } from './json';
 
@@ -30,7 +30,7 @@ describe('server_settings.json', () => {
     const loaded = await serverJsonFile.load(dir);
 
     expect(raw).toHaveProperty(SCHEMA_VERSION_KEY, expect.any(Number));
-    expect(isError(loaded)).toBe(false);
+    assertOk(loaded);
     expect(loaded).toEqual(settings);
   });
 
@@ -41,7 +41,7 @@ describe('server_settings.json', () => {
 
     const loaded = await serverJsonFile.load(dir);
 
-    expect(isError(loaded)).toBe(false);
+    assertOk(loaded);
     expect(loaded).toEqual(settings);
   });
 });

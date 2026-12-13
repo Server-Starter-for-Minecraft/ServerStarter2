@@ -26,6 +26,10 @@ export const enUSError: MessageSchema['error'] = {
         title: 'Failed to get data from remote server',
         desc: 'Server status : {status}/{statusText}',
       },
+      requestFailed: {
+        title: 'Could not connect to the remote server',
+        desc: '{url} ({message})',
+      },
       tooManyRequest: {
         title: 'To many requests have sent',
         desc: 'Wait a few moments and do again',

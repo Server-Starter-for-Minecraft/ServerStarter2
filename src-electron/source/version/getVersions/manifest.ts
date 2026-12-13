@@ -75,6 +75,9 @@ export async function getVersionMainfest(
 
 /** In Source Testing */
 if (import.meta.vitest) {
+  // アサーション関数は型注釈のある名前でしか呼べないため，型を明示して取り出す
+  const assertions = await import('app/test/util/assert');
+  const assertOk: typeof assertions.assertOk = assertions.assertOk;
   describe('runtime-manifest', { tags: ['network'] }, async () => {
     // 一時使用フォルダを初期化
     const workPath = new Path(__dirname).child(
@@ -85,7 +88,7 @@ if (import.meta.vitest) {
 
     test('manifest-handler-check', async () => {
       const res = await getVersionMainfest(workPath, false);
-      expect(isValid(res)).toBe(true);
+      assertOk(res);
     });
   });
 }

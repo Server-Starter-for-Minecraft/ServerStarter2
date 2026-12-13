@@ -318,6 +318,9 @@ export class RuntimeContainer {
 
 /** In Source Testing */
 if (import.meta.vitest) {
+  // アサーション関数は型注釈のある名前でしか呼べないため，型を明示して取り出す
+  const assertions = await import('app/test/util/assert');
+  const assertOk: typeof assertions.assertOk = assertions.assertOk;
   describe('runtime installer', { tags: ['network'] }, async () => {
     // 一時使用フォルダを初期化
     const workPath = new Path(__dirname).child(
@@ -425,14 +428,17 @@ if (import.meta.vitest) {
             (x) =>
               x.os === testCase.os && x.explain === testCase.runtime.explain
           ) === undefined;
-        expect(isValid(readyResult)).toBe(isValidPair);
+        // 失敗した場合に原因が分かるよう，結果の内容をメッセージに含める
+        expect(isValid(readyResult), JSON.stringify(readyResult)).toBe(
+          isValidPair
+        );
 
         // アンインストール
         const removeResult = await runtimeContainer.remove(
           testCase.runtime,
           testCase.os
         );
-        expect(isValid(removeResult)).toBe(true);
+        assertOk(removeResult);
       },
       1000 * 1000
     );

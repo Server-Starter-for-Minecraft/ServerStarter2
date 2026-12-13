@@ -93,7 +93,7 @@ describe('ReadyVersion', async () => {
     );
 
     // どちらの準備も成功し，それぞれにJarが設置されるはず
-    for (const res of results) expect(isError(res)).toBe(false);
+    for (const res of results) assertOk(res);
     for (const serverPath of serverPaths) {
       expect(await getJarPath(serverPath).exists()).toBe(true);
     }
