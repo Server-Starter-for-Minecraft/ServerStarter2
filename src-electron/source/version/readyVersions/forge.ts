@@ -176,7 +176,7 @@ if (import.meta.vitest) {
           '-Dlog4j.configurationFile=log4j2_112-116.xml',
           '-jar',
           expect.any(String),
-          '--nogui',
+          'nogui',
         ],
       },
       {
@@ -201,7 +201,7 @@ if (import.meta.vitest) {
           '-Dfile.encoding=UTF-8',
           '-Dlog4j.configurationFile=log4j2_112-116.xml',
           '@path/to/args.txt',
-          '--nogui',
+          'nogui',
         ],
       },
     ])('setForgeJar', { timeout: 1000 * 60 }, async ({ genfiles, args }) => {

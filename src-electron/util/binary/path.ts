@@ -682,7 +682,7 @@ if (import.meta.vitest) {
 
       // 存在するディレクトリをチェックすると成功
       const isDirectorySuccessResult = await testdir.isDirectory();
-      expect(isError(isDirectorySuccessResult)).toBe(false);
+      assertOk(isDirectorySuccessResult);
       expect(isDirectorySuccessResult).toBe(true);
     });
 
@@ -703,7 +703,7 @@ if (import.meta.vitest) {
       const renameSuccessResult = await renameFile.rename(
         testdir.child('renameFile2.txt')
       );
-      expect(isError(renameSuccessResult)).toBe(false);
+      assertOk(renameSuccessResult);
 
       // リネーム後のファイルが存在することを確認
       expect(await renameFile.exists()).toBe(false);
@@ -727,7 +727,7 @@ if (import.meta.vitest) {
       // check copy
       const copyTargetDir = testdir.child('copyTarget');
       const copyRes = await sourceDir.copyTo(copyTargetDir);
-      expect(isError(copyRes)).toBe(false);
+      assertOk(copyRes);
       expect(await sourceDir.exists()).toBe(true);
       expect(await copyTargetDir.child('a.txt').exists()).toBe(true);
       expect(await copyTargetDir.child('dir', 'b.txt').exists()).toBe(true);
@@ -735,7 +735,7 @@ if (import.meta.vitest) {
       // check move
       const moveTargetDir = testdir.child('moveTarget');
       const moveRes = await sourceDir.moveTo(moveTargetDir);
-      expect(isError(moveRes)).toBe(false);
+      assertOk(moveRes);
       expect(await sourceDir.exists()).toBe(false);
       expect(await moveTargetDir.child('a.txt').exists()).toBe(true);
       expect(await moveTargetDir.child('dir', 'b.txt').exists()).toBe(true);
@@ -773,7 +773,7 @@ if (import.meta.vitest) {
       const testdir = workPath.child('writeText');
       await testdir.emptyDir();
       const file = testdir.child('nested', 'deep', 'file.txt');
-      expect(isError(await file.writeText('content'))).toBe(false);
+      assertOk(await file.writeText('content'));
       await expect(file.readText()).resolves.toBe('content');
     });
 

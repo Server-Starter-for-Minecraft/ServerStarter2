@@ -28,6 +28,10 @@ export const jaError: ErrorTranslationTypes & ErrorDialogTitles = {
         title: 'リモートサーバー上のデータの取得に失敗しました',
         desc: 'サーバー状態:{status}/{statusText}',
       },
+      requestFailed: {
+        title: 'リモートサーバーに接続できませんでした',
+        desc: '{url}（{message}）',
+      },
       tooManyRequest: {
         title: 'リクエストが多すぎます',
         desc: '少し時間を置いてから再度実行してください',
@@ -94,6 +98,11 @@ export const jaError: ErrorTranslationTypes & ErrorDialogTitles = {
         },
         invalidMod: {
           title: '不適なModファイルが選択されました',
+          desc: '{path}を確認してください',
+        },
+        invalidServerJar: {
+          title:
+            'サーバーの起動に必要な Java のバージョンを読み取れませんでした',
           desc: '{path}を確認してください',
         },
         invalidCustomMap: {

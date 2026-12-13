@@ -26,6 +26,10 @@ export const enUSError: MessageSchema['error'] = {
         title: 'Failed to get data from remote server',
         desc: 'Server status : {status}/{statusText}',
       },
+      requestFailed: {
+        title: 'Could not connect to the remote server',
+        desc: '{url} ({message})',
+      },
       tooManyRequest: {
         title: 'To many requests have sent',
         desc: 'Wait a few moments and do again',
@@ -92,6 +96,10 @@ export const enUSError: MessageSchema['error'] = {
         },
         invalidMod: {
           title: 'Improper Mod file is selected',
+          desc: 'Please check {path}',
+        },
+        invalidServerJar: {
+          title: 'Could not read the Java version required to start the server',
           desc: 'Please check {path}',
         },
         invalidCustomMap: {

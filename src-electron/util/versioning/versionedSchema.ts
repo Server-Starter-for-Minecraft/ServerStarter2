@@ -136,6 +136,28 @@ export class VersionedSchema<T extends object> {
   }
 
   /**
+   * 変換と検証を行う zod のスキーマを返す
+   *
+   * zod のスキーマを受け取る処理（JSON の読み込みなど）で使う。検証に失敗した項目は、元の位置（path）のまま失敗として返す
+   *
+   * @returns 設定ファイルの内容を最新のスキーマに変換して検証するスキーマ
+   */
+  toZod(): z.ZodType<T> {
+    return z.unknown().transform((raw, ctx) => {
+      const parsed = this.safeParse(raw);
+      if (parsed.success) return parsed.data;
+      for (const issue of parsed.error.issues) {
+        ctx.addIssue({
+          code: 'custom',
+          message: issue.message,
+          path: issue.path,
+        });
+      }
+      return z.NEVER;
+    });
+  }
+
+  /**
    * 設定ファイルに書き出す内容に、スキーマのバージョンを付与する
    *
    * @param value 最新のスキーマの値

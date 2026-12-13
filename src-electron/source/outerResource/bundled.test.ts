@@ -3,7 +3,6 @@ import { describe, expect, test } from 'vitest';
 import { ImageURI } from 'app/src-electron/schema/brands';
 import { Path } from 'app/src-electron/util/binary/path';
 import { errorMessage } from 'app/src-electron/util/error/construct';
-import { isValid } from 'app/src-electron/util/error/error';
 import { asBrand } from 'app/src-electron/util/zod/brand';
 import { distributionPath } from './definition';
 import { outerResourceDefinitions } from './definitions';
@@ -44,7 +43,7 @@ describe('同梱の外部リソース', () => {
         source.startsWith('data:image/')
           ? asBrand(ImageURI, source)
           : errorMessage.data.url.unsupported({ url: source });
-      expect(isValid(await def.embedAssets(def.bundled, loadImage))).toBe(true);
+      assertOk(await def.embedAssets(def.bundled, loadImage));
     }
   );
 });
