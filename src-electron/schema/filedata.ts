@@ -3,6 +3,7 @@
  */
 import { z } from 'zod';
 import { ImageURI, Timestamp } from './brands';
+import type { ErrorMessage } from './error';
 import type { WorldID } from './world';
 
 /** ワールドに保存されたmod/plugin/datapackのデータを表す */
@@ -34,6 +35,22 @@ export type CacheFileData<T extends Record<string, unknown>> = T & {
   ext: string;
   isFile: boolean;
 };
+
+/**
+ * 読み込みに失敗したmod/plugin/datapackを表す
+ *
+ * 読み込めなかったコンテンツも，どのコンテンツでどのようなエラーが起きたかを一覧に表示するために使う（#325）
+ */
+export type FailedFileData = {
+  name: string;
+  ext: string;
+  isFile: boolean;
+  /** 読み込みに失敗した理由 */
+  error: ErrorMessage;
+};
+
+/** 追加コンテンツのファイル（フォルダ）を特定する情報 */
+export type ContentFile = Pick<FailedFileData, 'name' | 'ext' | 'isFile'>;
 
 export type AllFileData<T extends Record<string, unknown>> =
   WorldFileData<T> | NewFileData<T> | CacheFileData<T>;

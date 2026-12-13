@@ -5,6 +5,7 @@ import { ErrorMessage, Failable, WithError } from '../schema/error';
 import {
   BackupData,
   CacheFileData,
+  ContentFile,
   CustomMapData,
   DatapackData,
   ImageURIData,
@@ -30,6 +31,7 @@ import {
   World,
   WorldAbbr,
   WorldAdditional,
+  WorldContents,
   WorldEdited,
   WorldID,
 } from '../schema/world';
@@ -221,7 +223,14 @@ export interface API extends IAPI {
     /** ワールドの保存先にある追加コンテンツの一覧を取得する（リモートとの同期や設定の保存は行わない） */
     GetWorldContents: (
       world: WorldID
-    ) => Promise<WithError<Failable<WorldAdditional>>>;
+    ) => Promise<WithError<Failable<WorldContents>>>;
+
+    /** ワールドの保存先で読み込みに失敗した追加コンテンツを削除する（起動中は削除しない） */
+    DeleteFailedWorldContent: (
+      world: WorldID,
+      type: keyof WorldAdditional,
+      file: ContentFile
+    ) => Promise<Failable<void>>;
 
     /** キャッシュされたデータを取得する */
     GetCacheContents: ((

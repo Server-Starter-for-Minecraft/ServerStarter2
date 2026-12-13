@@ -9,14 +9,19 @@ import {
   Failable,
   WithError,
 } from 'app/src-electron/schema/error';
-import { BackupData } from 'app/src-electron/schema/filedata';
+import { BackupData, ContentFile } from 'app/src-electron/schema/filedata';
 import { isNgrokEnabled } from 'app/src-electron/schema/ngrok';
 import { ServerStartNotification } from 'app/src-electron/schema/server';
 import {
   ServerPortPropertyKey,
   ServerProperties,
 } from 'app/src-electron/schema/serverproperty';
-import { World, WorldEdited, WorldID } from 'app/src-electron/schema/world';
+import {
+  World,
+  WorldAdditional,
+  WorldEdited,
+  WorldID,
+} from 'app/src-electron/schema/world';
 import { includes } from 'app/src-electron/util/array';
 import {
   createTar,
@@ -841,6 +846,33 @@ export class WorldHandler {
     return this.promiseSpooler.spool(async () =>
       serverAllAdditionalFiles.load(this.getSavePath(), this.id)
     );
+  }
+
+  /**
+   * 保存先で読み込みに失敗した追加コンテンツを削除する
+   *
+   * 起動中のサーバーが使っているファイルを削除しないよう，起動中は削除しない
+   *
+   * @param type コンテンツの種類
+   * @param file 削除するコンテンツ
+   */
+  async removeFailedContent(
+    type: keyof WorldAdditional,
+    file: ContentFile
+  ): Promise<Failable<void>> {
+    return this.promiseSpooler.spool(async () => {
+      if (this.runner !== undefined) {
+        return errorMessage.core.world.worldAleradyRunning({
+          container: this.container,
+          name: this.name,
+        });
+      }
+      return serverAllAdditionalFiles.removeFailed(
+        this.getSavePath(),
+        type,
+        file
+      );
+    });
   }
 
   /**

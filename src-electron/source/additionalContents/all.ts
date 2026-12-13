@@ -1,8 +1,13 @@
-import { ErrorMessage, WithError } from 'app/src-electron/schema/error';
-import { AllFileData } from 'app/src-electron/schema/filedata';
+import {
+  ErrorMessage,
+  Failable,
+  WithError,
+} from 'app/src-electron/schema/error';
+import { AllFileData, ContentFile } from 'app/src-electron/schema/filedata';
 import {
   WorldAdditional,
   WorldAdditionalEdited,
+  WorldContents,
   WorldID,
 } from 'app/src-electron/schema/world';
 import { Path } from 'app/src-electron/util/binary/path';
@@ -13,8 +18,15 @@ import { datapackFiles } from './datapack/datapack';
 import { modFiles } from './mod/mod';
 import { pluginFiles } from './plugin/plugin';
 
+/** コンテンツの種類ごとの処理 */
+const FILES_OF_TYPE = {
+  datapacks: datapackFiles,
+  plugins: pluginFiles,
+  mods: modFiles,
+} as const satisfies Record<keyof WorldAdditional, unknown>;
+
 export const serverAllAdditionalFiles = {
-  async load(cwdPath: Path, id: WorldID): Promise<WithError<WorldAdditional>> {
+  async load(cwdPath: Path, id: WorldID): Promise<WithError<WorldContents>> {
     const [_datapacks, _plugins, _mods] = await Promise.all([
       datapackFiles.load(cwdPath, id),
       pluginFiles.load(cwdPath, id),
@@ -22,13 +34,36 @@ export const serverAllAdditionalFiles = {
     ]);
     const errors = _datapacks.errors.concat(_plugins.errors, _mods.errors);
 
-    const datapacks = _datapacks.value;
+    return withError(
+      {
+        additional: {
+          datapacks: _datapacks.value.contents,
+          plugins: _plugins.value.contents,
+          mods: _mods.value.contents,
+        },
+        failed: {
+          datapacks: _datapacks.value.failed,
+          plugins: _plugins.value.failed,
+          mods: _mods.value.failed,
+        },
+      },
+      errors
+    );
+  },
 
-    const plugins = _plugins.value;
-
-    const mods = _mods.value;
-
-    return withError({ datapacks, plugins, mods }, errors);
+  /**
+   * 読み込みに失敗したコンテンツを，ワールドの保存先から削除する
+   *
+   * @param cwdPath ワールド（サーバー）のフォルダ
+   * @param type コンテンツの種類
+   * @param file 削除するコンテンツ
+   */
+  async removeFailed(
+    cwdPath: Path,
+    type: keyof WorldAdditional,
+    file: ContentFile
+  ): Promise<Failable<void>> {
+    return FILES_OF_TYPE[type].removeFailed(cwdPath, file);
   },
 
   async save(

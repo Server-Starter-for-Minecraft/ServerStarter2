@@ -143,7 +143,7 @@ export async function loadLocalFiles(
     last_id: worldSettings.last_id,
     memory: worldSettings.memory,
     javaArguments: worldSettings.javaArguments,
-    additional: additional.value,
+    additional: additional.value.additional,
     properties,
     players,
     ngrok_setting: worldSettings.ngrok_setting,

@@ -1,3 +1,4 @@
+import { assertOk } from 'app/test/util/assert';
 import { promises } from 'fs';
 import fs from 'fs-extra';
 import {
@@ -667,5 +668,55 @@ describe('WorldHandler サーバー終了後の自動シャットダウン', () 
     await runAndStopServer();
 
     expect(closeServerStarterAndShutDown).not.toHaveBeenCalled();
+  });
+});
+
+describe('WorldHandler 読み込みに失敗した追加コンテンツの削除', () => {
+  beforeAll(async () => {
+    await workPath.emptyDir();
+  });
+  beforeEach(() => {
+    servers.length = 0;
+  });
+  afterEach(() => {
+    // テストが失敗した場合でも実行中の疑似サーバーを終了させる
+    servers.forEach((s) => s.stop());
+  });
+
+  /** 読み込みに失敗するデータパック（pack.mcmeta の無いフォルダ）を作る */
+  async function createBrokenDatapack(handler: WorldHandler) {
+    const broken = handler
+      .getSavePath()
+      .child('world', 'datapacks', 'BrokenPack');
+    await broken.mkdir(true);
+    return broken;
+  }
+  const brokenFile = { name: 'BrokenPack', ext: '', isFile: false };
+
+  test('サーバーの起動中は削除せず，起動中であることをエラーで返す', async () => {
+    const { handler } = await createWorld(false);
+    const broken = await createBrokenDatapack(handler);
+
+    const running = handler.run(new GroupProgressor());
+    const server = await waitServerLaunched(1);
+    await server.boot();
+
+    const removed = await handler.removeFailedContent('datapacks', brokenFile);
+
+    expect(removed).toMatchObject({ key: 'core.world.worldAleradyRunning' });
+    expect(await broken.exists()).toBe(true);
+
+    server.stop();
+    await running;
+  });
+
+  test('サーバーの停止中は削除できる', async () => {
+    const { handler } = await createWorld(false);
+    const broken = await createBrokenDatapack(handler);
+
+    const removed = await handler.removeFailedContent('datapacks', brokenFile);
+
+    assertOk(removed);
+    expect(await broken.exists()).toBe(false);
   });
 });
