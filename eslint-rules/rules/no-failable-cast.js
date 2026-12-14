@@ -173,27 +173,183 @@ export default createRule({
         if (property !== undefined) return annotationOfSymbol(property);
       }
       // 添字シグネチャ（`{ [k: string]: Failable<unknown> }`・interface を含む）の宣言を見る
-      // （数値の添字には，文字列の添字シグネチャも当てはまる）
+      // （添字の型に合うシグネチャを優先し，数値の添字に数値のシグネチャが無ければ文字列のシグネチャを使う）
+      const infos = checker.getIndexInfosOfType(objectType);
       const isNumericKey = checker.isTypeAssignableTo(
         keyType,
         checker.getNumberType()
       );
-      const index = checker
-        .getIndexInfosOfType(objectType)
-        .find(
-          (info) =>
-            checker.isTypeAssignableTo(keyType, info.keyType) ||
-            (isNumericKey &&
-              checker.isTypeAssignableTo(checker.getStringType(), info.keyType))
-        );
+      const index =
+        infos.find((info) =>
+          checker.isTypeAssignableTo(keyType, info.keyType)
+        ) ??
+        (isNumericKey
+          ? infos.find((info) =>
+              checker.isTypeAssignableTo(checker.getStringType(), info.keyType)
+            )
+          : undefined);
       return { checked: true, annotation: index?.declaration?.type };
+    }
+
+    /**
+     * 型注釈が，指定した名前の型パラメータを参照しているか
+     *
+     * @param {ts.Node} typeNode 型注釈
+     * @param {string[]} names 型パラメータの名前
+     * @returns {boolean} 参照していれば true
+     */
+    function usesTypeParameters(typeNode, names) {
+      if (names.length === 0) return false;
+      if (
+        ts.isTypeReferenceNode(typeNode) &&
+        ts.isIdentifier(typeNode.typeName) &&
+        names.includes(typeNode.typeName.text)
+      ) {
+        return true;
+      }
+      return (
+        ts.forEachChild(typeNode, (child) =>
+          usesTypeParameters(child, names)
+        ) === true
+      );
+    }
+
+    /**
+     * 初期値の式が明示している型注釈を返す（明示していなければ undefined）
+     *
+     * 型の位置（型引数・型アサーション・呼び出した関数の戻り値の型注釈）だけを見て，引数や関数の本体には入らない
+     * （引数の中の呼び出しが Failable を返しても，初期値の型がエラーを含むことにはならないため）
+     *
+     * @param {ts.Expression} expr 初期値の式
+     * @returns {ts.TypeNode[] | undefined} 明示している型注釈
+     */
+    function explicitTypesOfInitializer(expr) {
+      if (
+        ts.isParenthesizedExpression(expr) ||
+        ts.isAwaitExpression(expr) ||
+        ts.isNonNullExpression(expr)
+      ) {
+        return explicitTypesOfInitializer(expr.expression);
+      }
+      if (
+        ts.isAsExpression(expr) ||
+        ts.isTypeAssertionExpression(expr) ||
+        ts.isSatisfiesExpression(expr)
+      ) {
+        return [expr.type];
+      }
+      if (ts.isCallExpression(expr) || ts.isNewExpression(expr)) {
+        if (expr.typeArguments !== undefined) return [...expr.typeArguments];
+        const declaration = checker.getResolvedSignature(expr)?.declaration;
+        // 戻り値の型注釈が関数の型パラメータを参照する（`mk<T>(x: T): Box<T>` を型引数なしで呼ぶ）場合は，
+        // 戻り値の型が引数から推論されるため型を明示していない
+        if (
+          declaration !== undefined &&
+          !ts.isJSDocSignature(declaration) &&
+          declaration.type !== undefined &&
+          !usesTypeParameters(
+            declaration.type,
+            (declaration.typeParameters ?? []).map((tp) => tp.name.text)
+          )
+        ) {
+          return [declaration.type];
+        }
+      }
+      return undefined;
+    }
+
+    /**
+     * 型注釈の無い変数・プロパティを，代入先のオブジェクトとして検査するかを調べる
+     *
+     * 型が他の値から決まる（推論・文脈から型が付く）場合は，`Failable<unknown>` を明示しているかが分からないため検査しない
+     * （誤報を避ける）。初期値が型を明示していて，その型がエラーを含まない場合（`new Box<unknown>()` など）だけ検査する
+     *
+     * @param {ts.Expression | undefined} initializer 初期値
+     * @returns {Declared} 宣言の情報
+     */
+    function declaredOfUnannotated(initializer) {
+      const types =
+        initializer === undefined
+          ? undefined
+          : explicitTypesOfInitializer(initializer);
+      if (types === undefined) return { checked: false };
+      if (types.some((type) => mentionsErrorAlias(type))) {
+        return { checked: false };
+      }
+      return { checked: true, annotation: types[0] };
+    }
+
+    /**
+     * オブジェクト（代入先の `m.v` の `m`）として使う変数・プロパティのシンボルの宣言を調べる
+     *
+     * - 型注釈を読む範囲は，変数・プロパティ（型リテラル・interface を含む）・引数・getter の戻り値
+     * - 型注釈の無い変数・プロパティは，初期値の型で判定する（declaredOfUnannotated）
+     * - 宣言が無い（`Record` などの mapped type のプロパティ）場合は，型注釈の分からない宣言として返す
+     *
+     * @param {ts.Symbol | undefined} symbol オブジェクトのシンボル
+     * @returns {Declared} 宣言の情報
+     */
+    function declaredOfOwnerSymbol(symbol) {
+      for (const decl of symbol?.declarations ?? []) {
+        if (
+          ts.isVariableDeclaration(decl) ||
+          ts.isPropertyDeclaration(decl) ||
+          ts.isParameter(decl)
+        ) {
+          return decl.type !== undefined
+            ? { checked: true, annotation: decl.type }
+            : declaredOfUnannotated(decl.initializer);
+        }
+        if (ts.isPropertySignature(decl) || ts.isGetAccessorDeclaration(decl)) {
+          return decl.type !== undefined
+            ? { checked: true, annotation: decl.type }
+            : { checked: false };
+        }
+      }
+      return { checked: true };
+    }
+
+    /**
+     * プロパティを持つオブジェクト（代入先の `m.v` の `m`）の宣言を調べる
+     *
+     * オブジェクトの型は代入した値から推論されないため，型注釈の無い変数・プロパティも初期値の型で判定する。
+     * オブジェクトがプロパティ（`o.b`・`this.b`）で，その型注釈が分からない（宣言が無い）か型パラメータで
+     * 具体化される場合は，さらに外側のオブジェクトの宣言で判定する
+     *
+     * @param {import('@typescript-eslint/utils').TSESTree.Node} owner オブジェクトの式
+     * @returns {Declared} 宣言の情報
+     */
+    function declaredOfOwner(owner) {
+      if (owner.type === AST_NODE_TYPES.Identifier) {
+        return declaredOfOwnerSymbol(
+          resolveSymbol(checker, services.esTreeNodeToTSNodeMap.get(owner))
+        );
+      }
+      if (owner.type !== AST_NODE_TYPES.MemberExpression) {
+        return { checked: true };
+      }
+      if (owner.computed) return declaredOfTarget(owner);
+      const declared = declaredOfOwnerSymbol(
+        resolveSymbol(
+          checker,
+          services.esTreeNodeToTSNodeMap.get(owner.property)
+        )
+      );
+      if (
+        declared.checked &&
+        (declared.annotation === undefined ||
+          referencesTypeParameter(declared.annotation))
+      ) {
+        return declaredOfOwner(owner.object);
+      }
+      return declared;
     }
 
     /**
      * 代入先の宣言を調べる
      *
      * プロパティの宣言から型注釈が分からない場合（`Record` などの mapped type で宣言が無い，
-     * `Array<T>` のように型パラメータで具体化される）は，代入先のオブジェクトの宣言の型注釈で判定する
+     * `Array<T>` のように型パラメータで具体化される）は，代入先のオブジェクトの宣言で判定する
      * （`Failable<unknown>[]`・`Record<string, Failable<unknown>>` の要素の型は `unknown` に畳み込まれるため）
      *
      * @param {import('@typescript-eslint/utils').TSESTree.Node} target 代入先
@@ -211,7 +367,7 @@ export default createRule({
         (own.annotation === undefined ||
           referencesTypeParameter(own.annotation))
       ) {
-        return declaredOfTarget(target.object);
+        return declaredOfOwner(target.object);
       }
       return own;
     }

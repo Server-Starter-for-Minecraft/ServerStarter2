@@ -2,6 +2,14 @@ import { Failable } from '../schema/error';
 import { errorMessage } from './error/construct';
 import { isError, isValid } from './error/error';
 
+/** キャッシュが無いことを表す値 */
+function notCached() {
+  return errorMessage.data.path.loadingFailed({
+    type: 'file',
+    path: 'cache',
+  });
+}
+
 /** 成否によらず，与えた Promise の完了を待つ Promise を返す */
 async function settled(promise: Promise<unknown>): Promise<void> {
   await Promise.allSettled([promise]);
@@ -32,10 +40,7 @@ export class CacheableAccessor<T> {
     this.getter = getter;
     this.setter = setter;
     this.lock = undefined;
-    this.value = errorMessage.data.path.loadingFailed({
-      type: 'file',
-      path: 'cache',
-    });
+    this.value = notCached();
   }
 
   /**
@@ -58,12 +63,15 @@ export class CacheableAccessor<T> {
    * 書き込みに成功した場合は，書き込んだ値をキャッシュする。
    * 失敗した場合はキャッシュを破棄し，次の `get` で書き込み先から読み直す
    * （書き込み先の内容が書き込み前の値のままか，途中まで書き込まれたかが分からないため，
-   * 書き込み前のキャッシュも書き込めなかった値も保持しない）
+   * 書き込み前のキャッシュも書き込めなかった値も保持しない）。
+   * setter が reject した場合も同様にキャッシュを破棄し，reject は呼び出し元へ伝える
    *
    * @returns 書き込みに失敗した場合はエラー
    */
   async set(value: T): Promise<Failable<void>> {
     await this.lock;
+    // 書き込みの成否が分かるまではキャッシュを使わない（reject した場合も破棄したままにする）
+    this.value = notCached();
     const setting = this.setter(value);
     this.lock = settled(setting);
     const written = await setting;
@@ -107,15 +115,24 @@ if (import.meta.vitest) {
     expect(store.reads).toBe(0);
   });
 
-  test('読み書きが reject しても，呼び出し元へ伝わり，次の読み書きは続けられる', async () => {
+  test('書き込みが reject しても，呼び出し元へ伝わり，キャッシュを破棄して次の読み込みで書き込み先から読み直す', async () => {
+    let reads = 0;
     const accessor = new CacheableAccessor<number>(
-      async () => 1,
+      async () => {
+        reads++;
+        return 1;
+      },
       async () => Promise.reject(new Error('setter failed'))
     );
+    expect(await accessor.get()).toBe(1);
+
     await expect(accessor.set(2)).rejects.toThrow('setter failed');
     // 完了を待つための Promise が未処理の reject にならない（なれば Vitest が失敗として報告する）
     await new Promise((resolve) => setImmediate(resolve));
+
+    // 書き込み前のキャッシュではなく，書き込み先から読み直す
     expect(await accessor.get()).toBe(1);
+    expect(reads).toBe(2);
   });
 
   test('書き込みに失敗した場合はエラーを返し，次の読み込みで書き込み先から読み直す', async () => {
