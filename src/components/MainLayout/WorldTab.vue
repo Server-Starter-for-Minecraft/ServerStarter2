@@ -186,7 +186,7 @@ ${waitingRequestLabel(pendingRequest.value)}`;
             outline
             rounded
             :style="{
-              'color': 'inherit',
+              color: 'inherit',
               'background-color': themeColors.runningBadgeBackground,
               'aspect-ratio': 1,
             }"
