@@ -100,8 +100,14 @@ export async function getVersionlist<T extends VersionType>(
   if (isError(allVers)) return allVers;
 
   // 結果を各サーバーのバージョン一覧（`all.json`）に保存
+  // キャッシュを保存できなくても，取得した一覧は使える（次回の取得時に保存し直す）
   const writeAllJsonRes = await loader.write4Cache(allVers);
-  if (isError(writeAllJsonRes)) return writeAllJsonRes;
+  if (isError(writeAllJsonRes)) {
+    ignoreError(
+      writeAllJsonRes,
+      'キャッシュは次回の取得時に保存し直せるため，保存できなくても取得した一覧を返す'
+    );
+  }
 
   // TODO: v2版のloggerに登録？
   // logger.success('load from remote');

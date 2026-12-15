@@ -99,8 +99,11 @@ export class JsonSourceHandler<T> {
 
   /**
    * JSONを書き込む
+   *
+   * 書き込みに失敗した場合はエラーを返し，キャッシュは破棄する（`CacheableAccessor.set` を参照）
    */
-  write = async (content: T): Promise<void> => this.accessor.set(content);
+  write = async (content: T): Promise<Failable<void>> =>
+    this.accessor.set(content);
 }
 
 /** In Source Testing */
@@ -134,10 +137,34 @@ if (import.meta.vitest) {
     assertOk(content);
     expect(content).toEqual({ a: 1, b: 'hello' });
 
-    await jsonHandler.write({ a: 2, b: 'world' });
+    assertOk(await jsonHandler.write({ a: 2, b: 'world' }));
     const readTxt = await jsonPath.readText();
     assertOk(readTxt);
     expect(readTxt).toBe('{"a":2,"b":"world"}');
+  });
+
+  test('JSONを書き込めない場合はエラーを返す', async () => {
+    const { Path } = await import('../binary/path');
+    const { isError } = await import('../error/error');
+    const path = await import('path');
+
+    const workPath = new Path(__dirname).child(
+      'work',
+      path.basename(__filename, '.ts'),
+      'writeFailure'
+    );
+    await workPath.emptyDir();
+    // 親がファイルのパスには書き込めない
+    const parentFile = workPath.child('parent');
+    assertOk(await parentFile.writeText('not a directory'));
+    const jsonPath = parentFile.child('a.json');
+
+    const A = z.object({ a: z.number() });
+    const jsonHandler = JsonSourceHandler.fromPath(jsonPath, A);
+
+    expect(isError(await jsonHandler.write({ a: 1 }))).toBe(true);
+    // 書き込めなかった値を読み込めてはいけない
+    expect(isError(await jsonHandler.read({ useCache: true }))).toBe(true);
   });
 
   describe('スキーマのバージョンを管理する JSON', async () => {
@@ -164,7 +191,7 @@ if (import.meta.vitest) {
     test('書き込むときは，スキーマのバージョンを付与する', async () => {
       const jsonPath = workPath.child('new.json');
       const handler = JsonSourceHandler.fromVersionedPath(jsonPath, schema);
-      await handler.write({ displayName: 'world' });
+      assertOk(await handler.write({ displayName: 'world' }));
 
       const raw = await jsonPath.readJson(z.unknown());
       expect(raw).toEqual({ displayName: 'world', schemaVersion: 1 });
