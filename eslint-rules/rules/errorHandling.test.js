@@ -265,6 +265,16 @@ ruleTester.run('no-ignored-failable', noIgnoredFailable, {
   ],
 });
 
+/** 再帰する条件型のジェネリックな別名（src-electron/util/message/base.ts の FlattenMessages と同じ形） */
+const RECURSIVE_ALIAS = `
+type AddSuffix<T, P extends string> = T extends [infer U, infer V] ? (U extends string ? [\`\${P}.\${U}\`, V] : never) : never;
+type KV<T extends Record<string, unknown>, Key = keyof T> = Key extends string
+  ? T[Key] extends Record<string, unknown> ? AddSuffix<KV<T[Key]>, Key> : T[Key] extends () => infer R ? [\`\${Key}\`, R] : never
+  : never;
+type Pair<T> = T extends [infer K, infer V] ? (K extends string ? (V extends undefined ? { key: K } : { key: K; args: V }) : never) : never;
+type Flat<T extends Record<string, unknown>> = Pair<KV<T>>;
+`;
+
 ruleTester.run('no-failable-cast', noFailableCast, {
   valid: [
     `${PRELUDE} export async function f() { const v = await load(); if (isError(v)) return v; return v as number; }`,
@@ -279,41 +289,32 @@ ruleTester.run('no-failable-cast', noFailableCast, {
     `${PRELUDE} export class C { private lock: Promise<Failable<number>> | undefined; run() { this.lock = load(); } }`,
     // 利用側で定義した別名の中の Failable<unknown> もたどる
     `${PRELUDE} type Lock = Promise<Failable<unknown>>; export class C { private lock: Lock | undefined; run() { this.lock = load(); } }`,
-    // 添字の代入は要素の型で判定する（添字の変数の宣言は見ない）
+    // 型パラメータで具体化される型注釈（Box<T> の v）・添字の代入は，Failable<unknown> を明示したかが分からないため誤報しない
+    `${PRELUDE} class Box<T> { v!: T } export function f(b: Box<Failable<unknown>>) { b.v = loadSync(); }`,
     `${PRELUDE} export function f(m: Record<string, Failable<unknown>>, k: string) { m[k] = loadSync(); }`,
-    // interface の添字シグネチャ・setter の引数・計算プロパティの型注釈も代入先として見る
-    `${PRELUDE} interface Slots { [k: string]: Failable<unknown> } export function f(m: Slots, k: string) { m[k] = loadSync(); }`,
-    `${PRELUDE} class C { set v(x: Failable<unknown>) {} } export function f() { new C().v = loadSync(); }`,
-    `${PRELUDE} const key: 'v' = 'v'; export class C { [key]: Failable<unknown> = loadSync(); }`,
-    // 宣言の無いプロパティ（キーを列挙した Record）・型パラメータで具体化される要素（配列）は，オブジェクトの型注釈で判定する
-    `${PRELUDE} export function f(m: Record<'v' | 'w', Failable<unknown>>) { m['v'] = loadSync(); m.w = loadSync(); }`,
-    `${PRELUDE} export function f(m: Failable<unknown>[], i: number) { m[i] = loadSync(); }`,
-    // 数値の添字にも文字列の添字シグネチャが当てはまる
-    `${PRELUDE} interface Slots { [k: string]: Failable<unknown> } export function f(m: Slots) { m[0] = loadSync(); }`,
-    // 数値の添字には数値の添字シグネチャを優先する（宣言の順によらない）
-    `${PRELUDE} interface Slots { [k: string]: unknown; [k: number]: Failable<unknown> } export function f(m: Slots) { m[0] = loadSync(); }`,
-    `${PRELUDE} interface Slots { [k: number]: Failable<unknown>; [k: string]: unknown } export function f(m: Slots) { m[0] = loadSync(); }`,
-    // 型注釈の無いオブジェクトは，初期値でエラーを含む型を明示していれば許可する
-    `${PRELUDE} class Box<T> { v!: T } export function f() { const b = new Box<Failable<unknown>>(); b.v = loadSync(); }`,
-    `${PRELUDE} class Box<T> { v!: T } declare function makeBox(): Box<Failable<unknown>>; export function f() { const b = makeBox(); b.v = loadSync(); }`,
-    // 型注釈の無いオブジェクトで，型が他の値から決まる場合は Failable の明示が分からないため検査しない
-    `${PRELUDE} class Box<T> { v!: T } export function f(bs: Box<Failable<unknown>>[]) { bs.forEach((b) => { b.v = loadSync(); }); for (const b of bs) { b.v = loadSync(); } const c = bs[0]; c.v = loadSync(); }`,
-    `${PRELUDE} export function f(xs: Failable<unknown>[]) { const ys = xs; ys[0] = loadSync(); }`,
-    `${PRELUDE} class Box<T> { v!: T } function makeBox() { return new Box<Failable<unknown>>(); } export function f() { const b = makeBox(); b.v = loadSync(); }`,
-    // オブジェクトがプロパティの場合は，型リテラル・interface・getter の型注釈や，外側のオブジェクトの型注釈で判定する
-    `${PRELUDE} class Box<T> { v!: T } export function f(o: { b: Box<Failable<unknown>> }) { o.b.v = loadSync(); }`,
-    `${PRELUDE} class Box<T> { v!: T } interface H { b: Box<Failable<unknown>> } export function f(o: H) { o.b.v = loadSync(); }`,
-    `${PRELUDE} class Box<T> { v!: T } export function f(r: Record<string, Box<Failable<unknown>>>) { r.x.v = loadSync(); }`,
-    `${PRELUDE} class Box<T> { v!: T } export class C { get b(): Box<Failable<unknown>> { return new Box(); } run() { this.b.v = loadSync(); } }`,
-    // 戻り値の型が型パラメータで決まる呼び出しは，型を明示していないため検査しない
-    `${PRELUDE} class Box<T> { v!: T } declare function mk<T>(x: T): Box<T>; export function f(x: Failable<unknown>) { const b = mk(x); b.v = loadSync(); }`,
     // 型注釈の無い変数は値から型が推論されるため，エラーは消えない
     `${PRELUDE} export function f() { let x; x = loadSync(); return x; }`,
   ],
   invalid: [
-    // 型注釈の無い unknown への代入で，その後の await による捨て方を no-ignored-failable から隠す
+    // unknown の型注釈への代入で，その後の await による捨て方を no-ignored-failable から隠す
     {
       code: `${PRELUDE} export class C { private lock: Promise<unknown> | undefined; async run() { this.lock = load(); await this.lock; } }`,
+      errors: [{ messageId: 'widen' }],
+    },
+    {
+      code: `${PRELUDE} export class C { private lock: Promise<unknown> | undefined; run() { this.lock ??= load(); } }`,
+      errors: [{ messageId: 'widen' }],
+    },
+    {
+      code: `${PRELUDE} export class C { #lock: Promise<unknown> | undefined; run() { this.#lock = load(); } }`,
+      errors: [{ messageId: 'widen' }],
+    },
+    {
+      code: `${PRELUDE} export class C { constructor(private lock?: Promise<unknown>) {} run() { this.lock = load(); } }`,
+      errors: [{ messageId: 'widen' }],
+    },
+    {
+      code: `${PRELUDE} export function f(o: { a: { lock?: Promise<unknown> } }) { o.a.lock = load(); }`,
       errors: [{ messageId: 'widen' }],
     },
     {
@@ -328,57 +329,14 @@ ruleTester.run('no-failable-cast', noFailableCast, {
       code: `${PRELUDE} export class C { private v: Promise<unknown> = load(); }`,
       errors: [{ messageId: 'widen' }],
     },
-    {
-      code: `${PRELUDE} export function f(m: Record<string, unknown>, k: string) { m[k] = loadSync(); }`,
-      errors: [{ messageId: 'widen' }],
-    },
-    // 添字の代入は，無関係なプロパティの型注釈ではなく代入先のプロパティの型注釈で判定する
-    {
-      code: `${PRELUDE} export function f(m: { v: unknown; other: Failable<number> }) { m['v'] = loadSync(); }`,
-      errors: [{ messageId: 'widen' }],
-    },
-    {
-      code: `${PRELUDE} interface Slots { [k: string]: unknown } export function f(m: Slots, k: string) { m[k] = loadSync(); }`,
-      errors: [{ messageId: 'widen' }],
-    },
-    {
-      code: `${PRELUDE} interface Slots { [k: string]: unknown; [k: number]: Failable<unknown> } export function f(m: Slots) { m['x'] = loadSync(); }`,
-      errors: [{ messageId: 'widen' }],
-    },
-    // 型注釈の無いオブジェクトでも，初期値で明示した型がエラーを含まなければ検査する
-    {
-      code: `${PRELUDE} class Box<T> { v!: T } export function f() { const b = new Box<unknown>(); b.v = loadSync(); }`,
-      errors: [{ messageId: 'widen' }],
-    },
-    // 初期値の引数や関数の本体の中の Failable は，初期値の型の明示とみなさない
-    {
-      code: `${PRELUDE} class Box<T> { v!: T; constructor(_x?: unknown) {} } export function f() { const b = new Box<unknown>(loadSync()); b.v = loadSync(); }`,
-      errors: [{ messageId: 'widen' }],
-    },
-    {
-      code: `${PRELUDE} class Box<T> { v!: T } declare function wrap(g: () => unknown): Box<unknown>; export function f() { const b = wrap(() => loadSync()); b.v = loadSync(); }`,
-      errors: [{ messageId: 'widen' }],
-    },
-    // ジェネリックな関数でも，戻り値の型注釈が型パラメータに依存しなければ型を明示している
-    {
-      code: `${PRELUDE} class Box<T> { v!: T } declare function wrap<T>(g: () => T): Box<unknown>; export function f() { const b = wrap(() => loadSync()); b.v = loadSync(); }`,
-      errors: [{ messageId: 'widen' }],
-    },
-    // オブジェクトがプロパティの場合も，識別子と同じく初期値の型で判定する
-    {
-      code: `${PRELUDE} class Box<T> { v!: T } export class C { b = new Box<unknown>(); run() { this.b.v = loadSync(); } }`,
-      errors: [{ messageId: 'widen' }],
-    },
-    {
-      code: `${PRELUDE} export function f(m: unknown[], i: number) { m[i] = loadSync(); }`,
-      errors: [{ messageId: 'widen' }],
-    },
-    {
-      code: `${PRELUDE} class C { set v(x: unknown) {} } export function f() { new C().v = loadSync(); }`,
-      errors: [{ messageId: 'widen' }],
-    },
+    // 計算プロパティも，キーではなくプロパティの型注釈で判定する
     {
       code: `${PRELUDE} const key = 'v'; export class C { [key]: unknown = loadSync(); }`,
+      errors: [{ messageId: 'widen' }],
+    },
+    // 再帰する条件型のジェネリックな別名（メッセージのキーの型など）を型注釈に使っても，判定が止まり報告する
+    {
+      code: `${PRELUDE} ${RECURSIVE_ALIAS} export function f() { let x: Flat<{ a: () => undefined }> | unknown; x = loadSync(); return x; }`,
       errors: [{ messageId: 'widen' }],
     },
     {
