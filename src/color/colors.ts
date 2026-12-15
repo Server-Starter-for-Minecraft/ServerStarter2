@@ -23,7 +23,7 @@ type ColorSettings = {
 export const colors: ColorSettings = {
   light: {
     primary: '#1EB000',
-    runningBadgeBackground: '#262626',
+    runningBadgeBackground: '#FAFAFA',
   },
   dark: {
     primary: '#7FFF00',
@@ -32,7 +32,7 @@ export const colors: ColorSettings = {
   'light-diversity': {
     primary: '#0032D4',
     // 濃い青の primary は暗い背景では見えにくいため，明るい背景にする（#164）
-    runningBadgeBackground: '#FFFFFF',
+    runningBadgeBackground: '#FAFAFA',
   },
   'dark-diversity': {
     primary: '#1E8FFF',

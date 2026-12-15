@@ -186,6 +186,7 @@ ${waitingRequestLabel(pendingRequest.value)}`;
             outline
             rounded
             :style="{
+              'color': 'inherit',
               'background-color': themeColors.runningBadgeBackground,
               'aspect-ratio': 1,
             }"
@@ -195,14 +196,14 @@ ${waitingRequestLabel(pendingRequest.value)}`;
               v-if="pendingRequest"
               name="priority_high"
               color="warning"
-              size="1rem"
+              size="1.3rem"
             />
             <q-icon
               v-else-if="
                 consoleStore.status(world_item.world.id) === 'CheckLog'
               "
               name="notes"
-              size="1rem"
+              size="1.3rem"
             />
             <q-icon
               v-else
@@ -211,7 +212,7 @@ ${waitingRequestLabel(pendingRequest.value)}`;
                   themeColors.primary.replace('#', '%23')
                 )
               "
-              size="1rem"
+              size="1.3rem"
             />
           </q-badge>
         </div>
