@@ -269,7 +269,7 @@ export const FRONTEND_RESTRICTED_APIS = [
  */
 export const COLOR_DEFINITION_FILES = [
   // テーマの色の定義
-  'src/color/**',
+  'src/color/colors.ts',
   // 画像（SVG）の中の色は，画像の一部として持つ
   'src/assets/**',
   // コンソールの ANSI の色は，端末の配色の仕様に合わせた値の表
