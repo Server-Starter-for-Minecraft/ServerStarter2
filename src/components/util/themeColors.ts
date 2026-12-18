@@ -1,7 +1,22 @@
 import { computed } from 'vue';
 import { useQuasar } from 'quasar';
+import type { SystemUserSetting } from 'app/src-electron/schema/system';
 import { useSystemStore } from 'src/stores/SystemStore';
 import { getThemeColors } from 'src/color';
+
+/**
+ * 色覚サポートを使うか
+ *
+ * 設定の読み込み前はストアにユーザー設定が無いため，使わないものとする
+ */
+export function useVisionSupport() {
+  const sysStore = useSystemStore();
+  return computed(() => {
+    // 読み込み前のシステム設定は空のオブジェクト（unloadedSystemSettings）のため，型に反して user が無い
+    const settings: { user?: SystemUserSetting } = sysStore.systemSettings;
+    return settings.user?.visionSupport ?? false;
+  });
+}
 
 /**
  * 表示中のテーマの色を返す（コンポーネントの setup の中で使う）
@@ -11,8 +26,6 @@ import { getThemeColors } from 'src/color';
  */
 export function useThemeColors() {
   const $q = useQuasar();
-  const sysStore = useSystemStore();
-  return computed(() =>
-    getThemeColors($q.dark.isActive, sysStore.systemSettings.user.visionSupport)
-  );
+  const visionSupport = useVisionSupport();
+  return computed(() => getThemeColors($q.dark.isActive, visionSupport.value));
 }

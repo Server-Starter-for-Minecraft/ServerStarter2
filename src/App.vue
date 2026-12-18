@@ -24,6 +24,7 @@ import { useWorldRequestStore } from 'src/stores/WorldRequestStore';
 import { setColor } from './color';
 import { UpdateNotifyProp } from './components/App/UpdateNotify/iUpdateNotifyDialog';
 import { setShutdownHandler } from './components/SystemSettings/General/AutoShutdown/AutoShutdown';
+import { useVisionSupport } from './components/util/themeColors';
 import UpdateNotifyDialog from './components/App/UpdateNotify/UpdateNotifyDialog.vue';
 import ErrorDialogView from './components/Error/ErrorDialogView.vue';
 
@@ -45,9 +46,10 @@ const $q = useQuasar();
 $q.dark.set('auto');
 
 // テーマの色を設定し，ダークモード・色覚サポートの切り替えに合わせて設定し直す
-// （設定の読み込み前は，ストアの既定の設定に従う）
+// （設定の読み込み前は，色覚サポートなしとして設定する）
+const visionSupport = useVisionSupport();
 watchEffect(() => {
-  setColor($q.dark.isActive, sysStore.systemSettings.user.visionSupport);
+  setColor($q.dark.isActive, visionSupport.value);
 });
 
 // サーバー起動時に画面遷移

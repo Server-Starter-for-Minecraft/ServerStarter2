@@ -149,6 +149,7 @@ describe('色の値の選択子（COLOR_LITERAL_SELECTOR・COLOR_ATTRIBUTE_SELEC
 
   test.each([
     ['スクリプトの文字列（#RGB）', "const c = '#FFF';"],
+    ['スクリプトの文字列（#RGBA）', "const c = '#fff8';"],
     ['スクリプトの文字列（#RRGGBB）', "const c = '#1DA800';"],
     ['スクリプトの文字列（#RRGGBBAA）', "const c = '#1DA80080';"],
     ['テンプレート文字列', 'const c = `1px solid #262626`;'],
