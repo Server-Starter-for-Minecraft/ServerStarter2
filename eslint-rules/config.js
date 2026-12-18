@@ -235,6 +235,61 @@ export const E2E_RESTRICTED_APIS = [
   },
 ];
 
+/**
+ * フロントエンドで呼び出しを禁止する API（`serverstarter/no-restricted-api`）
+ *
+ * 呼び出し先の宣言元（型定義ファイル）と名前で判定する
+ *
+ * @type {import('./rules/no-restricted-api.js').RestrictedApi[]}
+ */
+export const FRONTEND_RESTRICTED_APIS = [
+  {
+    // getCssVar は呼んだ時点の値を返すだけで Vue の再描画の対象にならないため，
+    // ダークモード・色覚サポートを切り替えても色が変わらない（#164）
+    declarationFile: /\/quasar\/dist\/types\/utils\.d\.ts$/,
+    name: /^getCssVar$/,
+    message:
+      'テーマの切り替えに追従しません。CSS では var(--q-primary) を，色の値が必要な場合は useThemeColors（src/components/util/themeColors.ts）を使ってください',
+  },
+  {
+    // colors.getPaletteColor も CSS の変数をその時点で読むだけのため，同じ理由で禁止する
+    declarationFile: /\/quasar\/dist\/types\/utils\/colors\.d\.ts$/,
+    name: /^getPaletteColor$/,
+    message:
+      'テーマの切り替えに追従しません。CSS では var(--q-primary) を，色の値が必要な場合は useThemeColors（src/components/util/themeColors.ts）を使ってください',
+  },
+];
+
+/**
+ * フロントエンドで色の値（`#RRGGBB`・`rgb()` など）を書いてよいファイル
+ *
+ * テーマの色は src/color/colors.ts でだけ定義し，各所では `var(--q-primary)` や `color="primary"` などの名前で参照する。
+ * 色の値を各所に書くと，テーマ（ダークモード・色覚サポート）の切り替えに追従せず，同じ色の定義が散らばる（#164）
+ * （lint で検査できるのはスクリプトとテンプレートのみで，`<style>` の中は対象外）
+ */
+export const COLOR_DEFINITION_FILES = [
+  // テーマの色の定義
+  'src/color/**',
+  // 画像（SVG）の中の色は，画像の一部として持つ
+  'src/assets/**',
+  // コンソールの ANSI の色は，端末の配色の仕様に合わせた値の表
+  'src/logic/console/ansi.ts',
+];
+
+/** 色の値（`#RGB`・`#RRGGBB`・`#RRGGBBAA`・`rgb()`・`rgba()`）に一致する，選択子の属性の条件に使う正規表現 */
+const COLOR_VALUE_PATTERN =
+  '/#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})\\b|rgba?\\(/';
+
+/**
+ * 色の値を書いたスクリプトの文字列・テンプレート文字列に一致する選択子（no-restricted-syntax の selector）
+ *
+ * 色の値と同じ形の文字列（`'#add'` など）も区別できないため対象になる
+ */
+export const COLOR_LITERAL_SELECTOR = `Literal[value=${COLOR_VALUE_PATTERN}], TemplateElement[value.raw=${COLOR_VALUE_PATTERN}]`;
+
+/** 色の値を書いた Vue のテンプレートの静的な属性値（`style="color: #fff"` など）に一致する選択子（vue/no-restricted-syntax の selector） */
+export const COLOR_ATTRIBUTE_SELECTOR = `VLiteral[value=${COLOR_VALUE_PATTERN}]`;
+
 /** テストのファイル（テスト専用の補助ファイルを含む） */
 export const TEST_FILES = [
   '**/*.test.ts',

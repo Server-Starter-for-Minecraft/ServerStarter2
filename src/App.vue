@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { watch } from 'vue';
+import { watchEffect } from 'vue';
 import { useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import { useQuasar } from 'quasar';
@@ -44,13 +44,11 @@ setI18nFunc(t, te);
 const $q = useQuasar();
 $q.dark.set('auto');
 
-// primaryの色を定義
-watch(
-  () => $q.dark.isActive,
-  (val) => {
-    setColor(val, sysStore.systemSettings.user.visionSupport);
-  }
-);
+// テーマの色を設定し，ダークモード・色覚サポートの切り替えに合わせて設定し直す
+// （設定の読み込み前は，ストアの既定の設定に従う）
+watchEffect(() => {
+  setColor($q.dark.isActive, sysStore.systemSettings.user.visionSupport);
+});
 
 // サーバー起動時に画面遷移
 window.API.onStartServer((_event, worldID, notification) => {
@@ -132,9 +130,6 @@ async function setUserSettings() {
   const isAuto = sysStore.systemSettings.user.theme === 'auto';
   const isDark = sysStore.systemSettings.user.theme === 'dark';
   $q.dark.set(isAuto ? 'auto' : isDark);
-
-  // primaryの色を定義
-  setColor($q.dark.isActive, sysStore.systemSettings.user.visionSupport);
 }
 
 /**

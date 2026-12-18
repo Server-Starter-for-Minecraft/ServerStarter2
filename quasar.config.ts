@@ -91,19 +91,9 @@ export default defineConfig((ctx) => {
 
     // Full list of options: https://v2.quasar.dev/quasar-cli-vite/quasar-config-file#framework
     framework: {
-      config: {
-        // ブランドカラーはSASS変数ではなくCSS変数として実行時に適用する
-        // (quasar.variables.scssを置くとQuasar本体のSASSを毎回コンパイルするため，起動が遅くなる)
-        brand: {
-          primary: '#7cbb00',
-          secondary: '#26a69a',
-          accent: '#9c27b0',
-          positive: '#21ba45',
-          negative: '#ff3434',
-          info: '#31ccec',
-          warning: '#f2c037',
-        },
-      },
+      // ブランドカラーは，テーマごとに src/color/colors.ts で定義し，実行時に CSS 変数として適用する（setColor）
+      // (quasar.variables.scssを置くとQuasar本体のSASSを毎回コンパイルするため，起動が遅くなる)
+      config: {},
 
       // Quasar plugins
       plugins: ['Dialog'],

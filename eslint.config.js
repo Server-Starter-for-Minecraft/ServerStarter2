@@ -12,6 +12,9 @@ import {
   BACKEND_FILES,
   BACKEND_LAYERS,
   BLOCKING_MODULES,
+  COLOR_ATTRIBUTE_SELECTOR,
+  COLOR_DEFINITION_FILES,
+  COLOR_LITERAL_SELECTOR,
   E2E_FILES,
   E2E_FORBIDDEN_IMPORTS,
   E2E_RESTRICTED_APIS,
@@ -23,6 +26,7 @@ import {
   FAILABLE_HANDLERS,
   FRONTEND_FILES,
   FRONTEND_LAYERS,
+  FRONTEND_RESTRICTED_APIS,
   IMPORT_CYCLE_OPTIONS,
   LINT_EXCEPTIONS,
   MOCKABLE_BOUNDARIES,
@@ -49,6 +53,16 @@ const MODULE_RESTRICTION_IGNORES = [
   'src-electron/util/**',
   // テストは外部の境界（ファイル操作など）を用意・差し替えるために直接扱う
   ...TEST_FILES,
+];
+
+const COLOR_LITERAL_MESSAGE =
+  '色の値は src/color/colors.ts でだけ定義し，CSS では var(--q-primary) など，コンポーネントでは color="primary" などの名前で参照してください';
+/** 色の値を書いた文字列（スクリプトとテンプレートの式） */
+const COLOR_LITERAL_SYNTAX = [
+  {
+    selector: COLOR_LITERAL_SELECTOR,
+    message: COLOR_LITERAL_MESSAGE,
+  },
 ];
 
 /**
@@ -463,7 +477,7 @@ const baseConfig = tseslint.config(
       ],
     },
   },
-  // ---- 構文の制限（no-restricted-syntax は後の設定で上書きされるため，1 か所にまとめる） ----
+  // ---- 構文の制限（no-restricted-syntax は後の設定で上書きされるため，ファイルごとに追加する場合は RESTRICTED_SYNTAX も含める） ----
   // （例外を関数単位で適用できるよう，標準の no-restricted-syntax を包んだ serverstarter/no-restricted-syntax を使う。
   //   例外は eslint-rules/config.js の ERROR_GUARD_IMPLEMENTATIONS に登録する）
   {
@@ -506,6 +520,37 @@ const baseConfig = tseslint.config(
       'serverstarter/no-restricted-api': [
         'error',
         { apis: E2E_RESTRICTED_APIS },
+      ],
+    },
+  },
+  // フロントエンドで呼び出しを禁止する API（宣言元で判定する。対象と理由は eslint-rules/config.js の FRONTEND_RESTRICTED_APIS）
+  {
+    files: FRONTEND_FILES,
+    rules: {
+      'serverstarter/no-restricted-api': [
+        'error',
+        { apis: FRONTEND_RESTRICTED_APIS },
+      ],
+    },
+  },
+  // フロントエンドでは色の値を書かず，src/color/colors.ts で定義したテーマの色を名前で参照する
+  // （対象外のファイルと理由は eslint-rules/config.js の COLOR_DEFINITION_FILES）
+  {
+    files: FRONTEND_FILES,
+    ignores: [...COLOR_DEFINITION_FILES, ...TEST_FILES],
+    rules: {
+      'serverstarter/no-restricted-syntax': [
+        'error',
+        ...RESTRICTED_SYNTAX,
+        ...COLOR_LITERAL_SYNTAX,
+      ],
+      'vue/no-restricted-syntax': [
+        'error',
+        ...COLOR_LITERAL_SYNTAX,
+        {
+          selector: COLOR_ATTRIBUTE_SELECTOR,
+          message: COLOR_LITERAL_MESSAGE,
+        },
       ],
     },
   },

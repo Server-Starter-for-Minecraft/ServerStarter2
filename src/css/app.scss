@@ -50,13 +50,9 @@ html {
   border-radius: 100px;
 }
 
-// dark mode or light mode
-body.body--light {
-  background-color: #fafafa;
-}
-
-body.body--dark {
-  background-color: #262626;
+// 画面の背景色（テーマごとの色は src/color/colors.ts で定義し，setColor で CSS の変数に設定する）
+body {
+  background-color: var(--q-background);
 }
 
 // adjust font size
