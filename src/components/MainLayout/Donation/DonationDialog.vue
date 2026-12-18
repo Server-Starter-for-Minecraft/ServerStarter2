@@ -137,11 +137,11 @@ function openDonationPage(service: DonationService) {
 }
 
 .body--light .banner {
-  --banner-overlay: rgba(250, 250, 250, 0.78);
+  --banner-overlay: color-mix(in srgb, var(--q-background) 78%, transparent);
 }
 
 .body--dark .banner {
-  --banner-overlay: rgba(29, 29, 29, 0.72);
+  --banner-overlay: color-mix(in srgb, var(--q-dark) 72%, transparent);
 }
 
 // ロゴの SVG は横長のため，q-icon の正方形の大きさを上書きして高さと縦横比で大きさを決める

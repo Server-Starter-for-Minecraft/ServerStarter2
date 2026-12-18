@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { computed, onBeforeMount, Ref, ref } from 'vue';
-import { getCssVar } from 'quasar';
 import { checkError } from 'src/error/error';
 import { keys, toEntries } from 'app/src-public/scripts/obj/obj';
 import { recordValueFilter } from 'app/src-public/scripts/obj/objFillter';
@@ -67,7 +66,7 @@ onBeforeMount(async () => {
     @click="onCardClicked"
     :style="
       Array.from(playerStore.focusPlayerIds).some((uuid) => uuid === prop.uuid)
-        ? { 'border-color': getCssVar('primary') }
+        ? { 'border-color': 'var(--q-primary)' }
         : ''
     "
   >

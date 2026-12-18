@@ -1,10 +1,15 @@
+import { Linter } from 'eslint';
+import pluginVue from 'eslint-plugin-vue';
 import { builtinRules } from 'eslint/use-at-your-own-risk';
 import { minimatch } from 'minimatch';
 import { glob } from 'tinyglobby';
 import { describe, expect, test } from 'vitest';
+import vueParser from 'vue-eslint-parser';
 import {
   BACKEND_FILES,
   BACKEND_LAYERS,
+  COLOR_ATTRIBUTE_SELECTOR,
+  COLOR_LITERAL_SELECTOR,
   FRONTEND_FILES,
   FRONTEND_LAYERS,
   RESTRICTED_BUILTIN_MODULES,
@@ -109,4 +114,70 @@ describe('restrictedDynamicImportSelector', () => {
       ],
     }
   );
+});
+
+describe('色の値の選択子（COLOR_LITERAL_SELECTOR・COLOR_ATTRIBUTE_SELECTOR）', () => {
+  const linter = new Linter({ configType: 'flat' });
+  /**
+   * Vue のファイルを検査し，色の値として検出された行を返す
+   *
+   * @param {string} code 検査する Vue のファイルの内容
+   * @returns {number[]} 検出された行
+   */
+  const detectedLines = (code) =>
+    linter
+      .verify(
+        code,
+        [
+          {
+            files: ['**/*.vue'],
+            plugins: { vue: pluginVue },
+            languageOptions: { parser: vueParser, sourceType: 'module' },
+            rules: {
+              'no-restricted-syntax': ['error', COLOR_LITERAL_SELECTOR],
+              'vue/no-restricted-syntax': [
+                'error',
+                COLOR_LITERAL_SELECTOR,
+                COLOR_ATTRIBUTE_SELECTOR,
+              ],
+            },
+          },
+        ],
+        'file.vue'
+      )
+      .map((m) => m.line);
+
+  test.each([
+    ['スクリプトの文字列（#RGB）', "const c = '#FFF';"],
+    ['スクリプトの文字列（#RGBA）', "const c = '#fff8';"],
+    ['スクリプトの文字列（#RRGGBB）', "const c = '#1DA800';"],
+    ['スクリプトの文字列（#RRGGBBAA）', "const c = '#1DA80080';"],
+    ['テンプレート文字列', 'const c = `1px solid #262626`;'],
+    ['rgb()', "const c = 'rgb(0, 0, 0)';"],
+    ['rgba()', "const c = 'rgba(0, 0, 0, 0.5)';"],
+    // 色の値と同じ形の文字列は区別できないため検出する
+    ['16 進数に見える文字列', "const id = '#add';"],
+  ])('%s を検出する', (_, line) => {
+    expect(detectedLines(`<script setup>\n${line}\n</script>\n`)).toEqual([2]);
+  });
+
+  test.each([
+    ['テンプレートの静的な属性値', '<div style="color: #fff"></div>'],
+    ['テンプレートの静的な属性値（#RGBA）', '<div style="color: #fff8"></div>'],
+    [
+      'テンプレートの式の中の文字列',
+      '<div :style="{ color: \'#fff\' }"></div>',
+    ],
+  ])('%s を検出する', (_, element) => {
+    expect(detectedLines(`<template>\n${element}\n</template>\n`)).toEqual([2]);
+  });
+
+  test.each([
+    ['色の名前', "const c = 'primary';"],
+    ['CSS の変数', "const c = 'var(--q-primary)';"],
+    ['16 進数の桁数でない文字列', "const id = '#tag';"],
+    ['16 進数の後に続きがある文字列', "const id = '#addon';"],
+  ])('%s は検出しない', (_, line) => {
+    expect(detectedLines(`<script setup>\n${line}\n</script>\n`)).toEqual([]);
+  });
 });
