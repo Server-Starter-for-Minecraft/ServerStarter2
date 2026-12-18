@@ -47,8 +47,9 @@ export async function initWindow() {
     (e) => tError(e)
   );
 
-  // 初回起動時は自動的に新規ワールドを追加
-  if (paths.length === 0) {
+  // ワールドが 1 つも無い場合（初回起動時など）は自動的に新規ワールドを追加
+  // （ワールドフォルダは既定のものが常に登録されているため，フォルダの数ではなく読み込んだワールドの数で判定する）
+  if (keys(mainStore.allWorlds.readonlyWorlds).length === 0) {
     await createNewWorld();
   }
   // ワールドが１つしかないときには当該ワールドをデフォルトの表示ワールドとする

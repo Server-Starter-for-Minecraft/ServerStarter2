@@ -317,7 +317,10 @@ export class SystemSettings {
 
   /** アプリのバージョンの表示（システム情報のタブ） */
   get appVersion() {
-    return this.page.getByText(/^\d+\.\d+\.\d+$/);
+    // ワールド一覧のバージョン名（例: 26.4.1）と区別するため，システムバージョンのまとまりに絞る
+    return this.page
+      .getByRole('group', { name: 'システムバージョン', exact: true })
+      .getByText(/^\d+\.\d+\.\d+$/);
   }
 
   /** ログのフォルダを開く（システム情報のタブ） */

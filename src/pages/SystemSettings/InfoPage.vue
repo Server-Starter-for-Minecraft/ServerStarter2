@@ -41,8 +41,15 @@ function openMIT() {
 <template>
   <div class="vertical-scroll">
     <div class="q-px-md" style="margin: auto; width: fit-content">
-      <h1 class="q-pt-md">{{ $t('systemsetting.info.systemVersion') }}</h1>
-      <div class="q-pl-md">
+      <h1 id="system-version-heading" class="q-pt-md">
+        {{ $t('systemsetting.info.systemVersion') }}
+      </h1>
+      <!-- 見出しの名前で探せるよう，バージョンの表示をまとまりとして示す -->
+      <div
+        class="q-pl-md"
+        role="group"
+        aria-labelledby="system-version-heading"
+      >
         <!-- バージョン名 -->
         <div class="row items-center">
           <p class="q-ma-none">{{ sysStore.systemVersion }}</p>
