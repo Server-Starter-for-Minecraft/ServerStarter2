@@ -163,6 +163,7 @@ describe('色の値の選択子（COLOR_LITERAL_SELECTOR・COLOR_ATTRIBUTE_SELEC
 
   test.each([
     ['テンプレートの静的な属性値', '<div style="color: #fff"></div>'],
+    ['テンプレートの静的な属性値（#RGBA）', '<div style="color: #fff8"></div>'],
     [
       'テンプレートの式の中の文字列',
       '<div :style="{ color: \'#fff\' }"></div>',
