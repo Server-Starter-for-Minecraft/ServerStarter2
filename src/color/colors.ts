@@ -47,9 +47,7 @@ const common = {
 /** ライトモードの色（色覚サポートの有無によらないもの） */
 const light = {
   ...common,
-  // ダークモードの黄色（#F2C037）は明るい背景では見えにくいため，色合いを保って暗くした色
-  // （背景とのコントラスト比が 3 を超える範囲で最も明るいもの）
-  warning: '#B98A0C',
+  warning: '#E17402',
   background: '#FAFAFA',
 };
 
@@ -63,8 +61,6 @@ const dark = {
 export const colors: ColorSettings = {
   light: {
     ...light,
-    // ロゴの緑（#1EB000）は明るい背景では見えにくいため，色合いを保って暗くした色
-    // （背景とのコントラスト比が 3 を超える範囲で最も明るいもの）
     primary: '#1DA800',
   },
   dark: {
