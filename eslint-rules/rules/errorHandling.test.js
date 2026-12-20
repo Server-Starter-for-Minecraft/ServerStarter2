@@ -294,6 +294,13 @@ ruleTester.run('no-failable-cast', noFailableCast, {
     `${PRELUDE} export function f(m: Record<string, Failable<unknown>>, k: string) { m[k] = loadSync(); }`,
     // 型注釈の無い変数は値から型が推論されるため，エラーは消えない
     `${PRELUDE} export function f() { let x; x = loadSync(); return x; }`,
+    // 型クエリ・添字アクセス型は他の宣言から型が決まり，Failable<unknown> を明示したかが型注釈から分からないため誤報しない
+    `${PRELUDE} interface Slots { v: Failable<unknown> } export const x: Slots['v'] = loadSync();`,
+    `${PRELUDE} declare const safe: Failable<unknown>; export const x: typeof safe = loadSync();`,
+    `${PRELUDE} export declare const safe: Failable<unknown>; export const x: typeof import('./file').safe = loadSync();`,
+    `${PRELUDE} interface Slots { v: Failable<unknown> } type V = Slots['v']; export const x: V = loadSync();`,
+    // 循環する別名は，どちらから判定しても Failable を使っていることが分かる
+    `${PRELUDE} type A = unknown | B[] | Failable<number>; type B = unknown | A[]; export const a: A = loadSync(); export const b: B = loadSync();`,
   ],
   invalid: [
     // unknown の型注釈への代入で，その後の await による捨て方を no-ignored-failable から隠す
@@ -337,6 +344,11 @@ ruleTester.run('no-failable-cast', noFailableCast, {
     // 再帰する条件型のジェネリックな別名（メッセージのキーの型など）を型注釈に使っても，判定が止まり報告する
     {
       code: `${PRELUDE} ${RECURSIVE_ALIAS} export function f() { let x: Flat<{ a: () => undefined }> | unknown; x = loadSync(); return x; }`,
+      errors: [{ messageId: 'widen' }],
+    },
+    // Failable を使わない循環する別名は報告する
+    {
+      code: `${PRELUDE} type A = unknown | B[]; type B = unknown | A[]; export const b: B = loadSync();`,
       errors: [{ messageId: 'widen' }],
     },
     {

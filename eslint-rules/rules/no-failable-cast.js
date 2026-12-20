@@ -16,7 +16,8 @@ import { containsError, resolveSymbol } from '../utils/types.js';
  * そのため，代入（`=`）と型注釈のある変数・プロパティの初期化で，エラーを含む値をエラーを含まない型へ入れることも報告する。
  * ただし `Failable<unknown>` は TypeScript が `unknown` に畳み込むため，型ではなく型注釈で Failable などを使っているかで判定する。
  * 型注釈を確実に読めるのは，代入先が変数・プロパティ・引数の宣言で型注釈を持つ場合だけのため，それ以外
- * （添字の代入・setter・`Record` のような宣言の無いプロパティ・型パラメータで具体化される型注釈）は検査しない。
+ * （添字の代入・setter・`Record` のような宣言の無いプロパティ・型パラメータで具体化される型注釈・
+ * 型クエリや添字アクセス型のように他の宣言から型が決まる型注釈）は検査しない。
  * 誤報を避けるため見逃しを許す（狙いは `private lock: Promise<unknown>` のような宣言への代入）
  */
 
@@ -75,6 +76,28 @@ export default createRule({
      * @returns {boolean} エラーを含む型の別名を使っていれば true
      */
     function mentionsErrorAlias(typeNode) {
+      /** @type {Set<ts.Symbol>} この判定でたどった別名 */
+      const visited = new Set();
+      const result = searchErrorAlias(typeNode, visited);
+      // 起点から判定し終えて見つからなければ，たどった別名はどれもエラーを含む型を使っていない
+      // （循環の途中の別名の結果は，循環の先が判定中のため確定しない。起点から判定し終えたときに確定する）
+      if (!result) {
+        for (const symbol of visited) aliasCache.set(symbol, false);
+      }
+      return result;
+    }
+
+    /** @type {Map<ts.Symbol, boolean>} 別名ごとの，宣言の中でエラーを含む型を使っているかの確定した結果 */
+    const aliasCache = new Map();
+
+    /**
+     * mentionsErrorAlias の本体（たどった別名を visited に記録し，循環する別名では止める）
+     *
+     * @param {ts.Node} typeNode 型注釈
+     * @param {Set<ts.Symbol>} visited この判定でたどった別名
+     * @returns {boolean} エラーを含む型の別名を使っていれば true
+     */
+    function searchErrorAlias(typeNode, visited) {
       if (
         ts.isTypeNode(typeNode) &&
         !referencesTypeParameter(typeNode) &&
@@ -87,33 +110,87 @@ export default createRule({
         if (
           symbol !== undefined &&
           symbol.flags & ts.SymbolFlags.TypeAlias &&
-          aliasMentionsError(symbol)
+          aliasMentionsError(symbol, visited)
         ) {
           return true;
         }
       }
-      return ts.forEachChild(typeNode, mentionsErrorAlias) === true;
+      return (
+        ts.forEachChild(typeNode, (child) =>
+          searchErrorAlias(child, visited)
+        ) === true
+      );
     }
 
-    /** @type {Map<ts.Symbol, boolean>} 別名ごとの mentionsErrorAlias の結果 */
-    const aliasCache = new Map();
-
     /**
-     * 型の別名の宣言の中で，エラーを含む型を使っているか（結果を別名ごとに覚え，循環する別名では止める）
+     * 型の別名の宣言の中で，エラーを含む型を使っているか
      *
      * @param {ts.Symbol} symbol 型の別名
+     * @param {Set<ts.Symbol>} visited この判定でたどった別名
      * @returns {boolean} エラーを含む型を使っていれば true
      */
-    function aliasMentionsError(symbol) {
+    function aliasMentionsError(symbol, visited) {
       const cached = aliasCache.get(symbol);
       if (cached !== undefined) return cached;
-      aliasCache.set(symbol, false);
+      // 判定中の別名へ循環したら，その別名の判定に任せる
+      if (visited.has(symbol)) return false;
+      visited.add(symbol);
       const result = (symbol.declarations ?? []).some(
         (decl) =>
-          ts.isTypeAliasDeclaration(decl) && mentionsErrorAlias(decl.type)
+          ts.isTypeAliasDeclaration(decl) &&
+          searchErrorAlias(decl.type, visited)
       );
-      aliasCache.set(symbol, result);
+      // エラーを含む型を使っていることは循環に関わらず確定する
+      if (result) aliasCache.set(symbol, true);
       return result;
+    }
+
+    /**
+     * 型注釈が，型クエリ（`typeof x`）や添字アクセス型（`Slots['v']`）のように他の宣言から型が決まる部分を含むか
+     *
+     * 参照先の宣言で `Failable<unknown>` を明示していても，`unknown` に畳み込まれた型しか得られず，
+     * 型注釈からは明示したかが分からない。別名（`type V = Slots['v']`）の宣言の中までたどる。
+     * 型パラメータを参照する添字アクセス型（`Partial` の `T[P]`）は具体化の仕組みであり，他の宣言から型を得るものではないため含めない
+     *
+     * @param {ts.Node} typeNode 型注釈
+     * @param {Set<ts.Symbol>} [visited] たどった別名（循環する別名で止める）
+     * @returns {boolean} 他の宣言から型が決まる部分を含めば true
+     */
+    function derivesFromOtherDeclaration(typeNode, visited = new Set()) {
+      // `typeof import('./m').x` は TypeQuery ではなく isTypeOf の ImportType になる
+      if (
+        ts.isTypeQueryNode(typeNode) ||
+        (ts.isImportTypeNode(typeNode) && typeNode.isTypeOf)
+      ) {
+        return true;
+      }
+      if (
+        ts.isIndexedAccessTypeNode(typeNode) &&
+        !referencesTypeParameter(typeNode)
+      ) {
+        return true;
+      }
+      if (ts.isTypeReferenceNode(typeNode)) {
+        const symbol = resolveSymbol(checker, typeNode.typeName);
+        if (
+          symbol !== undefined &&
+          symbol.flags & ts.SymbolFlags.TypeAlias &&
+          !visited.has(symbol)
+        ) {
+          visited.add(symbol);
+          const derives = (symbol.declarations ?? []).some(
+            (decl) =>
+              ts.isTypeAliasDeclaration(decl) &&
+              derivesFromOtherDeclaration(decl.type, visited)
+          );
+          if (derives) return true;
+        }
+      }
+      return (
+        ts.forEachChild(typeNode, (child) =>
+          derivesFromOtherDeclaration(child, visited)
+        ) === true
+      );
     }
 
     /**
@@ -193,6 +270,8 @@ export default createRule({
       // 利用側で `Failable<unknown>` を明示したかが分からないため検査しない
       if (referencesTypeParameter(annotation)) return;
       if (mentionsErrorAlias(annotation)) return;
+      // 型クエリ・添字アクセス型（`typeof safe`・`Slots['v']`）は，参照先で `Failable<unknown>` を明示したかが分からないため検査しない
+      if (derivesFromOtherDeclaration(annotation)) return;
       report({ node, messageId: 'widen' });
     }
 
