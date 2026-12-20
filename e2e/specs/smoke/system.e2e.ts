@@ -30,6 +30,8 @@ test('ワールドフォルダを非表示にすると，そのフォルダの�
   await settings.addWorldFolder('second');
 
   // 追加したフォルダに 1 つ，既定のフォルダに 1 つのワールドを置く
+  // （既定のフォルダには，起動時に作られたワールドなど，テストの前からあるワールドもある）
+  const before = await session.layout.worldItems.count();
   await session.layout.createWorld();
   const moved = await session.layout.createWorld();
   await new WorldPage(session.page).openTab('その他の設定');
@@ -38,7 +40,7 @@ test('ワールドフォルダを非表示にすると，そのフォルダの�
   await session.layout.openSystemSettings();
   await settings.openTab('ワールドフォルダ');
   await settings.toggleWorldFolderVisible('second');
-  await expect(session.layout.worldItems).toHaveCount(1);
+  await expect(session.layout.worldItems).toHaveCount(before + 1);
   await expect(session.layout.worldItem(moved)).toHaveCount(0);
 });
 
