@@ -180,4 +180,11 @@ describe('色の値の選択子（COLOR_LITERAL_SELECTOR・COLOR_ATTRIBUTE_SELEC
   ])('%s は検出しない', (_, line) => {
     expect(detectedLines(`<script setup>\n${line}\n</script>\n`)).toEqual([]);
   });
+
+  // #feed は色の値（#RGBA）と同じ形だが，href の値はリンク先のため検出しない
+  test('テンプレートの href のページ内リンク（#feed など）は検出しない', () => {
+    expect(
+      detectedLines('<template>\n<a href="#feed"></a>\n</template>\n')
+    ).toEqual([]);
+  });
 });
