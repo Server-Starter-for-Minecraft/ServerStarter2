@@ -290,9 +290,9 @@ export const COLOR_LITERAL_SELECTOR = `Literal[value=${COLOR_VALUE_PATTERN}], Te
 /**
  * 色の値を書いた Vue のテンプレートの静的な属性値（`style="color: #fff"` など）に一致する選択子（vue/no-restricted-syntax の selector）
  *
- * `href` の値は色ではなくページ内のリンク先（`#feed` など）のため対象外とする
+ * `href`（`<a>`）・`to`（`<router-link>` など）の値は色ではなくページ内のリンク先（`#feed` など）のため対象外とする
  */
-export const COLOR_ATTRIBUTE_SELECTOR = `VAttribute:not([directive=false][key.name='href']) > VLiteral[value=${COLOR_VALUE_PATTERN}]`;
+export const COLOR_ATTRIBUTE_SELECTOR = `VAttribute:not([directive=false][key.name=/^(?:href|to)$/]) > VLiteral[value=${COLOR_VALUE_PATTERN}]`;
 
 /** テストのファイル（テスト専用の補助ファイルを含む） */
 export const TEST_FILES = [

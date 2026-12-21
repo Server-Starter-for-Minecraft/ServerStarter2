@@ -187,10 +187,32 @@ describe('色の値の選択子（COLOR_LITERAL_SELECTOR・COLOR_ATTRIBUTE_SELEC
     expect(detectedLines(`<script setup>\n${line}\n</script>\n`)).toEqual([]);
   });
 
-  // #feed は色の値（#RGBA）と同じ形だが，href の値はリンク先のため検出しない
-  test('テンプレートの href のページ内リンク（#feed など）は検出しない', () => {
+  // #feed は色の値（#RGBA）と同じ形だが，href・to の値はリンク先のため検出しない
+  test.each([
+    ['href', '<a href="#feed"></a>'],
+    ['to', '<router-link to="#feed"></router-link>'],
+  ])(
+    'テンプレートの %s のページ内リンク（#feed など）は検出しない',
+    (_, element) => {
+      expect(detectedLines(`<template>\n${element}\n</template>\n`)).toEqual(
+        []
+      );
+    }
+  );
+
+  test('リンク先の属性を対象外にしても，同じ要素の他の属性の色の値は検出する', () => {
     expect(
-      detectedLines('<template>\n<a href="#feed"></a>\n</template>\n')
-    ).toEqual([]);
+      detectedLines(
+        '<template>\n<router-link to="#feed" style="color: #fff"></router-link>\n</template>\n'
+      )
+    ).toEqual([2]);
+  });
+
+  // 対象外にするのは属性名が href・to に一致するものだけで，名前の一部に含む属性は対象のまま
+  test.each([
+    ['tooltip', '<div tooltip="#fff"></div>'],
+    ['hrefs', '<div hrefs="#fff"></div>'],
+  ])('名前に href・to を含む別の属性（%s）の色の値は検出する', (_, element) => {
+    expect(detectedLines(`<template>\n${element}\n</template>\n`)).toEqual([2]);
   });
 });
