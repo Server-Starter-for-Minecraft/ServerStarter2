@@ -171,6 +171,10 @@ describe('色の値の選択子（COLOR_LITERAL_SELECTOR・COLOR_ATTRIBUTE_SELEC
       '<div style="color: hsl(0 0% 0%)"></div>',
     ],
     [
+      'テンプレートの静的な属性値（hsla()）',
+      '<div style="color: hsla(0, 0%, 0%, 0.5)"></div>',
+    ],
+    [
       'テンプレートの式の中の文字列',
       '<div :style="{ color: \'#fff\' }"></div>',
     ],
