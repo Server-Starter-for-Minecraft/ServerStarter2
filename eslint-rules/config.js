@@ -276,9 +276,9 @@ export const COLOR_DEFINITION_FILES = [
   'src/logic/console/ansi.ts',
 ];
 
-/** 色の値（`#RGB`・`#RGBA`・`#RRGGBB`・`#RRGGBBAA`・`rgb()`・`rgba()`）に一致する，選択子の属性の条件に使う正規表現 */
+/** 色の値（`#RGB`・`#RGBA`・`#RRGGBB`・`#RRGGBBAA`・`rgb()`・`rgba()`・`hsl()`・`hsla()`）に一致する，選択子の属性の条件に使う正規表現 */
 const COLOR_VALUE_PATTERN =
-  '/#(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})\\b|rgba?\\(/';
+  '/#(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})\\b|(?:rgb|hsl)a?\\(/';
 
 /**
  * 色の値を書いたスクリプトの文字列・テンプレート文字列に一致する選択子（no-restricted-syntax の selector）

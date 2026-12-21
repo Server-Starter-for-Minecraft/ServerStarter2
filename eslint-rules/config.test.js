@@ -155,6 +155,8 @@ describe('色の値の選択子（COLOR_LITERAL_SELECTOR・COLOR_ATTRIBUTE_SELEC
     ['テンプレート文字列', 'const c = `1px solid #262626`;'],
     ['rgb()', "const c = 'rgb(0, 0, 0)';"],
     ['rgba()', "const c = 'rgba(0, 0, 0, 0.5)';"],
+    ['hsl()', "const c = 'hsl(0, 0%, 0%)';"],
+    ['hsla()', "const c = 'hsla(0, 0%, 0%, 0.5)';"],
     // 色の値と同じ形の文字列は区別できないため検出する
     ['16 進数に見える文字列', "const id = '#add';"],
   ])('%s を検出する', (_, line) => {
@@ -164,6 +166,10 @@ describe('色の値の選択子（COLOR_LITERAL_SELECTOR・COLOR_ATTRIBUTE_SELEC
   test.each([
     ['テンプレートの静的な属性値', '<div style="color: #fff"></div>'],
     ['テンプレートの静的な属性値（#RGBA）', '<div style="color: #fff8"></div>'],
+    [
+      'テンプレートの静的な属性値（hsl()）',
+      '<div style="color: hsl(0 0% 0%)"></div>',
+    ],
     [
       'テンプレートの式の中の文字列',
       '<div :style="{ color: \'#fff\' }"></div>',
