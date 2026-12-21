@@ -52,6 +52,8 @@ ruleTester.run('no-blocking-call', rule, {
       "import fs from 'fs'; fs['statSync']('a');",
       "import fs from 'fs'; fs.statSync.call(fs, 'a');",
       "import fs from 'fs'; fs.statSync.apply(fs, ['a']);",
+      // 型アサーションで関数の型を書き換えた別名を通した呼び出しも検出する
+      "import { readFileSync } from 'fs'; const read = readFileSync as (p: string) => Buffer; read('a');",
       // 設定に登録した各モジュール（fs-extra・Electron）の同期 API
       "import fs from 'fs-extra'; fs.ensureDirSync('a');",
       "import { dialog } from 'electron'; dialog.showMessageBoxSync({ message: 'a' });",

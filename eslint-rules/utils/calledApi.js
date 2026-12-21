@@ -28,6 +28,9 @@ import { resolveSymbol } from './types.js';
  * @returns {{ matched: T; name: string } | undefined} 対象の API であれば，一致した設定と API の名前
  */
 export function findCalledApi(checker, call, node, match) {
+  /** 別名として辿った変数（`const a = b; const b = a;` のような循環で無限に辿らないよう記録する） */
+  const visitedAliases = new Set();
+
   /**
    * 式が指す関数のシンボルで判定する（`a.b.c` は `c`，`a['c']` は `'c'`）
    *
@@ -52,16 +55,21 @@ export function findCalledApi(checker, call, node, match) {
    * 別名の変数であれば，その元の API で判定する
    *
    * - `const st = fs.statSync`：初期化子の式で判定する
+   * - `const read = getCssVar as F`：初期化子の変数（別名の別名を含む）で判定する
    * - `const st = fs.statSync.bind(fs)`：`bind` した元の関数で判定する
    * - `const { statSync } = fs`：分割代入の元のオブジェクトのプロパティで判定する
-   * （関数の型を持つ定数として宣言された API は，シグネチャの宣言に名前が無いため，元の宣言まで辿る）
+   * （関数の型を持つ定数として宣言された API や，型アサーションで型を書き換えた別名は，
+   * シグネチャの宣言に名前が無いため，元の宣言まで辿る）
    *
    * @param {ts.Symbol} symbol 変数のシンボル
    * @returns {{ matched: T; name: string } | undefined} 判定の結果
    */
   function byAliasSource(symbol) {
     const declaration = symbol.valueDeclaration;
-    if (declaration === undefined) return undefined;
+    if (declaration === undefined || visitedAliases.has(symbol)) {
+      return undefined;
+    }
+    visitedAliases.add(symbol);
     // 初期化子の型アサーション・括弧は外して辿る（`const w = page.waitForTimeout as F`）
     const initializer =
       ts.isVariableDeclaration(declaration) &&
@@ -72,9 +80,9 @@ export function findCalledApi(checker, call, node, match) {
       ts.isVariableDeclaration(declaration) &&
       ts.isIdentifier(declaration.name) &&
       initializer !== undefined &&
-      // 自身を初期化子に持つ変数で無限に辿らないよう，式（関数を指すもの）のみを辿る
       (ts.isPropertyAccessExpression(initializer) ||
-        ts.isElementAccessExpression(initializer))
+        ts.isElementAccessExpression(initializer) ||
+        ts.isIdentifier(initializer))
     ) {
       return bySymbol(initializer);
     }
