@@ -1,4 +1,4 @@
-import { E2E_RESTRICTED_APIS } from '../config.js';
+import { E2E_RESTRICTED_APIS, FRONTEND_RESTRICTED_APIS } from '../config.js';
 import { createRuleTester } from '../utils/ruleTester.js';
 import rule from './no-restricted-api.js';
 
@@ -45,5 +45,36 @@ ruleTester.run('no-restricted-api', rule, {
       // 結果を使わない変数に代入しても検出する
       `${declarePage} const unused = page.waitForTimeout(1000);`,
     ].map((code) => ({ code, options, errors: [{ messageId: 'restricted' }] })),
+  ],
+});
+
+// フロントエンドで禁止する API（実際の quasar の型定義を解決して判定する。依存の更新で宣言元が変わった場合もここで失敗する）
+const frontendOptions = [{ apis: FRONTEND_RESTRICTED_APIS }];
+ruleTester.run('no-restricted-api（フロントエンド）', rule, {
+  valid: [
+    // 自作の同名の関数は報告しない
+    {
+      code: "function getCssVar(name: string) { return name; } getCssVar('primary');",
+      options: frontendOptions,
+    },
+    // 互いを初期化子に持つ別名でも，無限に辿らずに判定を終える
+    {
+      code: 'var a: () => void = b; var b: () => void = a; a();',
+      options: frontendOptions,
+    },
+  ],
+  invalid: [
+    ...[
+      "import { getCssVar } from 'quasar'; getCssVar('primary');",
+      "import { getCssVar as cssVar } from 'quasar'; cssVar('primary');",
+      "import { colors } from 'quasar'; colors.getPaletteColor('primary');",
+      // 型アサーションで関数の型を書き換えた別名を通しても，元の API で判定する
+      "import { getCssVar } from 'quasar'; const read = getCssVar as (name: string) => string; read('primary');",
+      "import { getCssVar } from 'quasar'; const read = getCssVar; const again = read as (name: string) => string; again('primary');",
+    ].map((code) => ({
+      code,
+      options: frontendOptions,
+      errors: [{ messageId: 'restricted' }],
+    })),
   ],
 });

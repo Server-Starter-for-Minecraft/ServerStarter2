@@ -92,7 +92,7 @@ onBeforeMount(async () => {
 }
 
 .selected {
-  // 旧 quasar.variables.scss の $primary (#7cbb00) を透過させた色
-  background-color: rgba(124, 187, 0, 0.3);
+  // primary を透過させた色（テーマに合わせて変わる）
+  background-color: color-mix(in srgb, var(--q-primary) 30%, transparent);
 }
 </style>

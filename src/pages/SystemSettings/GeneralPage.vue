@@ -15,7 +15,6 @@ import {
 import { assets } from 'src/assets/assets';
 import { tError } from 'src/i18n/utils/tFunc';
 import { useSystemStore } from 'src/stores/SystemStore';
-import { setColor } from 'src/color';
 import {
   OwnerDialogProp,
   ReturnOwnerDialog,
@@ -112,7 +111,6 @@ function showOwnerDialog() {
       </div>
       <q-toggle
         v-model="sysStore.systemSettings.user.visionSupport"
-        @update:model-value="(val) => setColor($q.dark.isActive, val)"
         :label="
           sysStore.systemSettings.user.visionSupport
             ? $t('systemsetting.general.useVisionSupport')

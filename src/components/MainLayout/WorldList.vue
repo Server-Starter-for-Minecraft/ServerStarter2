@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { ref } from 'vue';
-import { getCssVar, useQuasar } from 'quasar';
+import { useQuasar } from 'quasar';
 import { assets } from 'src/assets/assets';
 import { useMainStore } from 'src/stores/MainStore';
 import { useSystemStore } from 'src/stores/SystemStore';
+import { useThemeColors } from 'src/components/util/themeColors';
 import SsTooltip from 'src/components/util/base/ssTooltip.vue';
 import SearchWorldView from '../World/SearchWorldView.vue';
 import IconButtonView from '../World/utils/IconButtonView.vue';
@@ -20,6 +21,7 @@ defineProps<Prop>();
 const $q = useQuasar();
 const sysStore = useSystemStore();
 const mainStore = useMainStore();
+const themeColors = useThemeColors();
 
 /**
  * 寄付サービスを選んで寄付ページを開く寄付ダイアログを開く
@@ -64,7 +66,7 @@ const drawer = ref(true);
     </div>
     <IconButtonView
       :icon-src="
-        assets.svg.menuicon_open(getCssVar('primary')?.replace('#', '%23'))
+        assets.svg.menuicon_open(themeColors.primary.replace('#', '%23'))
       "
       :label="$t('mainLayout.allWorld')"
       :tooltip="$t('mainLayout.minimizeList')"
