@@ -204,6 +204,8 @@ async function archiveLatestLog(logPaths: Path[]) {
       c(
         {
           gzip: true,
+          // 途中で消えたログを警告のみで除かず，失敗として扱う
+          strict: true,
           file: archivePath.path,
           cwd: logPaths[0].parent().path,
         },

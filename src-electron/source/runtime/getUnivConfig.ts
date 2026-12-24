@@ -1,4 +1,3 @@
-import { z } from 'zod';
 import { Failable } from 'app/src-electron/schema/error';
 import { OsPlatform } from 'app/src-electron/schema/os';
 import {
@@ -22,14 +21,11 @@ const EXCLUDE_COMPONENTS = [
   'java-runtime-gamma-snapshot',
   'minecraft-java-exe',
 ] as const;
-const McTargetComponent = z.string();
-type McTargetComponent = z.infer<typeof McTargetComponent>;
+type McTargetComponent = string;
 
 // minecraft のランタイムに基づいてコンポーネント名を返却する
-const McRuntimeComponent = z.record(z.number(), McTargetComponent);
-type McRuntimeComponent = z.infer<typeof McRuntimeComponent>;
-const McRuntimeComponents = z.partialRecord(OsPlatform, McRuntimeComponent);
-type McRuntimeComponents = z.infer<typeof McRuntimeComponents>;
+type McRuntimeComponent = Record<number, McTargetComponent>;
+type McRuntimeComponents = Partial<Record<OsPlatform, McRuntimeComponent>>;
 
 /**
  * 対応している全OSに対して，一般的なバージョン番号からコンポーネント名の対応関係を生成

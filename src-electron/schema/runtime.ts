@@ -90,12 +90,9 @@ export type CorrettoRuntimeManifest = z.infer<typeof CorrettoRuntimeManifest>;
 /**
  * 各Runtimeの取得に使用するManifestの型定義
  */
-const AllRuntimeManifests = z.object({
-  minecraft: McRuntimeManifest,
-  corretto: CorrettoRuntimeManifest,
-});
-export type AllRuntimeManifests = z.infer<typeof AllRuntimeManifests>;
+export type AllRuntimeManifests = {
+  minecraft: McRuntimeManifest;
+  corretto: CorrettoRuntimeManifest;
+};
 
-type Keys<T> = keyof T;
-type Values<T extends Record<string, z.ZodType>> = z.infer<T[Keys<T>]>;
-export type RuntimeManifest = Values<typeof AllRuntimeManifests.shape>;
+export type RuntimeManifest = AllRuntimeManifests[keyof AllRuntimeManifests];
