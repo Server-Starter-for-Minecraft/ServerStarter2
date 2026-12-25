@@ -1,8 +1,7 @@
-import { Writable } from 'stream';
 import { c, x } from 'tar';
 import { Failable } from '../../../schema/error';
-import { fromRuntimeError, isError } from '../../error/error';
-import { safeExec, safeExecAsync } from '../../error/failable';
+import { isError } from '../../error/error';
+import { safeExecAsync } from '../../error/failable';
 import { BytesData } from '../bytesData';
 import { Path } from '../path';
 
@@ -10,44 +9,28 @@ export async function createTar(
   directoryPath: Path,
   gzip = true
 ): Promise<Failable<BytesData>> {
-  const buffers: Buffer[] = [];
-  const bufferStream = new Writable({
-    write(chunk: Buffer, _, callback) {
-      buffers.push(chunk);
-      callback();
-    },
-  });
-
-  const path = directoryPath.path;
   const inner = await directoryPath.iter();
   if (isError(inner)) return inner;
 
-  // tar の c は，対象のパスが空の場合（空のフォルダ）や不正なオプションで同期的に例外を投げるため，Failable に変換する
-  const tarStream = safeExec(() =>
-    c(
+  // tar の c は，対象のパスが空の場合（空のフォルダ）に同期的に，読み込みの失敗（ロックされたファイルなど）は
+  // ストリームの読み出し時に例外を投げるため，まとめて Failable に変換する
+  const concatenated = await safeExecAsync(async () => {
+    const chunks: Uint8Array[] = [];
+    const tarStream = c(
       {
         gzip,
         portable: true,
-        cwd: `${path}/`,
+        cwd: `${directoryPath.path}/`,
+        // 途中で消えた・置き換えられたファイルや，扱えない種類のファイル（ソケットなど）は，既定では警告のみで除かれるため，
+        // 欠けたアーカイブを作らないよう失敗として扱う
+        strict: true,
         // preservePaths: true,
       },
       inner.map((x) => x.basename())
-    )
-  );
-  if (isError(tarStream)) return tarStream;
-  // 読み込み中の失敗（途中で消えた・ロックされたファイルなど）は tar のストリームの error イベントで，
-  // 書き込み先の失敗は書き込み先のストリームの error イベントで通知される（pipe はエラーを伝えないため両方で受け取る）
-  const result = await new Promise<Failable<undefined>>((resolve) => {
-    tarStream.on('error', (e) => resolve(fromRuntimeError(e)));
-    tarStream
-      .pipe(bufferStream)
-      .on('finish', () => resolve(undefined))
-      .on('error', (e) => resolve(fromRuntimeError(e)));
+    );
+    for await (const chunk of tarStream) chunks.push(chunk);
+    return Buffer.concat(chunks);
   });
-  if (isError(result)) return result;
-  const concatenated = safeExec(() =>
-    Buffer.concat(buffers.map((buff) => Uint8Array.from(buff)))
-  );
   if (isError(concatenated)) return concatenated;
   return BytesData.fromBuffer(concatenated);
 }
@@ -110,6 +93,24 @@ if (import.meta.vitest) {
       const emptyDir = new Path(__dirname).child('work', 'tar-empty');
       assertOk(await emptyDir.emptyDir());
       expect(isError(await createTar(emptyDir))).toBe(true);
+    });
+
+    test('一覧の取得後にファイルが消えた場合は，欠けたアーカイブではなくエラーを返す', async () => {
+      const dirPath = new Path(__dirname).child('work', 'tar-missing');
+      assertOk(await dirPath.emptyDir());
+      const kept = dirPath.child('kept.txt');
+      await kept.writeText('kept');
+      assertOk(await createTar(dirPath));
+
+      /** 一覧の取得の直後にファイルが 1 つ消えるフォルダ */
+      class VanishingDir extends Path {
+        override async iter() {
+          return Promise.resolve([kept, dirPath.child('missing.txt')]);
+        }
+      }
+      expect(isError(await createTar(new VanishingDir(dirPath.path)))).toBe(
+        true
+      );
     });
   });
 }

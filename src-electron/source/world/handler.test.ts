@@ -1,6 +1,7 @@
 import { assertOk } from 'app/test/util/assert';
 import { promises } from 'fs';
 import fs from 'fs-extra';
+import { c } from 'tar';
 import {
   afterEach,
   beforeAll,
@@ -15,6 +16,7 @@ import { GroupProgressor } from 'app/src-electron/common/progress';
 import { api, setBackAPI } from 'app/src-electron/core/api';
 import { WorldContainer, WorldName } from 'app/src-electron/schema/brands';
 import { ProgressMessage } from 'app/src-electron/schema/progressMessage';
+import { Remote } from 'app/src-electron/schema/remote';
 import { ServerStartNotification } from 'app/src-electron/schema/server';
 import { ServerProperties } from 'app/src-electron/schema/serverproperty';
 import { SystemSettings } from 'app/src-electron/schema/system';
@@ -25,6 +27,7 @@ import { isError } from 'app/src-electron/util/error/error';
 import { Failable } from 'app/src-electron/util/error/failable';
 import { getCurrentTimestamp } from 'app/src-electron/util/timestamp';
 import type { RunRebootableServer } from '../server/server';
+import { serverJsonFile } from './files/json';
 import { serverPropertiesFile } from './files/properties';
 import { WorldHandler } from './handler';
 
@@ -105,6 +108,12 @@ vi.mock('../stores/system', () => ({
 vi.mock('../../lifecycle/exit', () => ({
   closeServerStarterAndShutDown: vi.fn(async () => {}),
 }));
+
+// ファイルのロックなどによる圧縮の失敗を再現できるようにする（既定では実際に圧縮する）
+vi.mock('tar', async (importOriginal) => {
+  const original = await importOriginal<typeof import('tar')>();
+  return { ...original, c: vi.fn(original.c) };
+});
 
 const { runNgrok, closeNgrok } = await import('../server/setup/ngrok');
 const { closeServerStarterAndShutDown } = await import('../../lifecycle/exit');
@@ -595,6 +604,52 @@ describe('WorldHandler ワールドの複製', () => {
         true
       );
     }
+  });
+});
+
+describe('WorldHandler バックアップ', () => {
+  beforeAll(async () => {
+    await workPath.mkdir(true);
+  });
+
+  /** リモートを設定したワールドを作成する */
+  async function createRemoteWorld() {
+    const { handler } = await createWorld(false);
+    const savePath = handler.getSavePath();
+    const json = await serverJsonFile.load(savePath);
+    assertOk(json);
+    const remote = Remote.parse({
+      folder: { type: 'github', owner: 'owner', repo: 'repo' },
+      name: 'remote-world',
+    });
+    assertOk(await serverJsonFile.save(savePath, { ...json, remote }));
+
+    /** ディスク上のリモートの設定を読み込む */
+    const loadRemote = async () => {
+      const loaded = await serverJsonFile.load(savePath);
+      assertOk(loaded);
+      return loaded.remote;
+    };
+    return { handler, remote, loadRemote };
+  }
+
+  test('バックアップしても，ワールドのリモートの設定は残る', async () => {
+    const { handler, remote, loadRemote } = await createRemoteWorld();
+
+    assertOk((await handler.backup()).value);
+
+    expect(await loadRemote()).toEqual(remote);
+  });
+
+  test('圧縮に失敗した場合はエラーを返し，ワールドのリモートの設定は残る', async () => {
+    const { handler, remote, loadRemote } = await createRemoteWorld();
+    vi.mocked(c).mockImplementationOnce(() => {
+      throw new Error('EBUSY');
+    });
+
+    expect(isError((await handler.backup()).value)).toBe(true);
+
+    expect(await loadRemote()).toEqual(remote);
   });
 });
 
