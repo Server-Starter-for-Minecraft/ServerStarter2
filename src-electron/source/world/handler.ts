@@ -949,10 +949,12 @@ export class WorldHandler {
 
     // tarファイルを生成
     const tar = await createTar(this.getSavePath(), true);
-    if (isError(tar)) return withError(tar);
 
-    // リモートのデータを復旧
+    // リモートのデータを復旧（tarファイルの生成に失敗しても，リモートの設定が失われないよう先に復旧する）
     const saveRecover = await this.saveLocalServerJson(localJson);
+    if (isError(tar)) {
+      return withError(tar, isError(saveRecover) ? [saveRecover] : []);
+    }
     if (isError(saveRecover)) return withError(saveRecover);
 
     // tarファイルを保存
