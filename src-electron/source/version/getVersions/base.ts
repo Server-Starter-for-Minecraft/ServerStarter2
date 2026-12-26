@@ -22,7 +22,7 @@ export function getVersionCacheFilePath(
  * |:---:|:---|
  * |`getFromCache()`  | 各サーバーのキャッシュデータである`all.json`からバージョン一覧を取得|
  * |`getFromURL()`    | リモートAPI（バニラは`version_manifest_v2.json`）からバージョン一覧を取得|
- * |`write4Cache(obj)`| 取得した一覧情報`obj`を`all.json`に保存し，そのHashデータは`versions/config.json`に保存する|
+ * |`write4Cache(obj)`| 取得した一覧情報`obj`を`all.json`に保存する|
  */
 export abstract class VersionListLoader<T extends VersionType> {
   protected cachePath: Path;
