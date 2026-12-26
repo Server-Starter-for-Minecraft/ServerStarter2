@@ -873,11 +873,6 @@ export const MODULE_IMPORT_EXCEPTIONS = [
     reason: 'Ngrok の操作の失敗を Failable に変換している',
   },
   {
-    file: 'src-electron/source/stores/config.ts',
-    modules: ['electron-store'],
-    reason: '設定の保存（electron-store）を扱う',
-  },
-  {
     file: 'src-electron/source/version/getVersions/forge.ts',
     modules: ['cheerio'],
     reason: 'バージョン一覧の HTML の解析（cheerio）を扱う',
